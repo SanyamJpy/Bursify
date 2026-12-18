@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import "./App.css";
 
 const rooms = [
@@ -17,6 +17,7 @@ const addDays = (date, amount) => {
   next.setDate(next.getDate() + amount);
   return next;
 };
+const maxBookingDate = dateKey(addDays(today, 21));
 const formatTime = (time) => {
   const [hours, minutes] = time.split(":").map(Number);
   return new Date(2000, 0, 1, hours, minutes).toLocaleTimeString([], {
@@ -33,6 +34,26 @@ const formatDuration = (start, end) => {
   return `${hours ? `${hours}h` : ""}${remainder ? ` ${remainder}m` : ""}`.trim();
 };
 const formatDay = (date, options) => date.toLocaleDateString("en-US", options);
+const formatBookingPeriod = (date, start, end) => {
+  const dateLabel =
+    date === dateKey(today)
+      ? "Today"
+      : formatDay(new Date(`${date}T12:00:00`), {
+          weekday: "short",
+          month: "short",
+          day: "numeric",
+        });
+  return `${dateLabel} · ${formatTime(start)} – ${formatTime(end)}`;
+};
+const formatUpdateAge = (createdAt, currentTime) => {
+  const minutes = Math.floor((currentTime - createdAt) / 60000);
+  if (minutes < 1) return "Just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  return `${Math.floor(minutes / 60)}h ago`;
+};
+
+const updateRetentionMs = 24 * 60 * 60 * 1000;
+const currentUserName = "Sanyam Jain";
 
 const initialBookings = [
   {
@@ -43,6 +64,7 @@ const initialBookings = [
     end: "10:30",
     name: "Alex Morgan",
     mine: false,
+    note: "Bringing my sheet music.",
   },
   {
     id: 2,
@@ -52,6 +74,7 @@ const initialBookings = [
     end: "15:30",
     name: "Jamie Lee",
     mine: false,
+    note: "Working on the new set.",
   },
   {
     id: 3,
@@ -125,20 +148,51 @@ const initialBookings = [
     name: "Taylor Kim",
     mine: false,
   },
+  {
+    id: 11,
+    roomId: "room-1",
+    date: dateKey(addDays(today, -1)),
+    start: "10:00",
+    end: "11:30",
+    name: "Jordan Park",
+    mine: false,
+    note: "Practicing for Friday's show.",
+  },
+  {
+    id: 12,
+    roomId: "room-3",
+    date: dateKey(addDays(today, -2)),
+    start: "16:00",
+    end: "17:00",
+    name: "Riley Chen",
+    mine: false,
+  },
 ];
 
 const initialUpdates = [
   {
     id: 1,
-    text: "Jamie Lee extended their Room 01 session",
-    time: "Today · 2:15 PM",
+    action: "Booking updated",
+    roomName: "Room 01",
+    person: "Jamie Lee",
+    bookingDate: dateKey(today),
+    bookingStart: "16:00",
+    bookingEnd: "17:00",
+    createdAt: Date.now() - 2 * 60 * 60 * 1000,
   },
   {
     id: 2,
-    text: "Room 03 booking cancelled by Jordan Park",
-    time: "Yesterday · 6:40 PM",
+    action: "Booking cancelled",
+    roomName: "Room 03",
+    person: "Jordan Park",
+    bookingDate: dateKey(today),
+    bookingStart: "11:00",
+    bookingEnd: "12:00",
+    createdAt: Date.now() - 20 * 60 * 60 * 1000,
   },
 ];
+
+const initialClockTime = Date.now();
 
 function Icon({ name, size = 20 }) {
   const common = {
@@ -217,12 +271,29 @@ function App() {
   const [selectedRoom, setSelectedRoom] = useState(rooms[0].id);
   const [bookings, setBookings] = useState(initialBookings);
   const [updates, setUpdates] = useState(initialUpdates);
+  const [currentTime, setCurrentTime] = useState(initialClockTime);
   const [activeTab, setActiveTab] = useState("rooms");
   const [updatesOpen, setUpdatesOpen] = useState(false);
   const [dialog, setDialog] = useState(null);
   const [notice, setNotice] = useState("");
 
+  useEffect(() => {
+    const intervalId = window.setInterval(() => {
+      const now = Date.now();
+      setCurrentTime(now);
+      setUpdates((current) =>
+        current.filter((update) => now - update.createdAt < updateRetentionMs),
+      );
+    }, 60_000);
+
+    return () => window.clearInterval(intervalId);
+  }, []);
+
   const currentDate = new Date(`${selectedDate}T12:00:00`);
+  const isSelectedDatePast = selectedDate < todayKey;
+  const recentUpdates = updates
+    .filter((update) => currentTime - update.createdAt < updateRetentionMs)
+    .sort((a, b) => b.createdAt - a.createdAt);
   const dayBookings = bookings
     .filter(
       (booking) =>
@@ -253,7 +324,34 @@ function App() {
       end:
         booking?.end ??
         (useNextHour ? `${pad((nextStart.getHours() + 1) % 24)}:00` : "10:00"),
+      note: booking?.note ?? "",
     });
+    setNotice("");
+  }
+
+  function setBookingStartToNow() {
+    const now = new Date();
+    now.setSeconds(0, 0);
+    now.setMinutes(now.getMinutes() + 1);
+    const startMinutes = now.getHours() * 60 + now.getMinutes();
+    const [oldStartHour, oldStartMinute] = dialog.start.split(":").map(Number);
+    const [oldEndHour, oldEndMinute] = dialog.end.split(":").map(Number);
+    const oldDuration =
+      oldEndHour * 60 + oldEndMinute - oldStartHour * 60 - oldStartMinute;
+    const duration = oldDuration > 0 ? oldDuration : 60;
+    const endMinutes = Math.min(startMinutes + duration, 23 * 60 + 59);
+
+    if (endMinutes <= startMinutes) {
+      setNotice("There isn't enough time left today to start a booking now.");
+      return;
+    }
+
+    setDialog((current) => ({
+      ...current,
+      date: dateKey(now),
+      start: `${pad(now.getHours())}:${pad(now.getMinutes())}`,
+      end: `${pad(Math.floor(endMinutes / 60))}:${pad(endMinutes % 60)}`,
+    }));
     setNotice("");
   }
 
@@ -266,10 +364,15 @@ function App() {
       date: formData.get("date"),
       start: formData.get("start"),
       end: formData.get("end"),
+      note: formData.get("note").trim(),
       name: "You",
       mine: true,
     };
 
+    if (next.date > maxBookingDate) {
+      setNotice("Bookings can be made up to three weeks in advance.");
+      return;
+    }
     if (next.start >= next.end) {
       setNotice("Choose an end time that comes after the start time.");
       return;
@@ -309,27 +412,48 @@ function App() {
     setUpdates((current) => [
       {
         id: Date.now(),
-        text: `${dialog.id ? "Booking updated" : "New booking"} · ${rooms.find((room) => room.id === next.roomId).name}`,
-        time: `Today · ${formatTime(next.start)}`,
+        action: dialog.id ? "Booking updated" : "New booking",
+        roomName: rooms.find((room) => room.id === next.roomId).name,
+        person: currentUserName,
+        bookingDate: next.date,
+        bookingStart: next.start,
+        bookingEnd: next.end,
+        createdAt: Date.now(),
       },
       ...current,
     ]);
   }
 
   function cancelBooking(booking) {
+    const roomName = rooms.find((room) => room.id === booking.roomId).name;
+    const confirmed = window.confirm(
+      `Cancel your ${roomName} booking?\n\n${formatBookingPeriod(
+        booking.date,
+        booking.start,
+        booking.end,
+      )}`,
+    );
+    if (!confirmed) return;
+
     setBookings((current) => current.filter((item) => item.id !== booking.id));
     setUpdates((current) => [
       {
         id: Date.now(),
-        text: `Booking cancelled · ${rooms.find((room) => room.id === booking.roomId).name}`,
-        time: "Just now",
+        action: "Booking cancelled",
+        roomName,
+        person: currentUserName,
+        bookingDate: booking.date,
+        bookingStart: booking.start,
+        bookingEnd: booking.end,
+        createdAt: Date.now(),
       },
       ...current,
     ]);
   }
 
   function getRoomAvailability(roomId) {
-    const nowTime = `${pad(today.getHours())}:${pad(today.getMinutes())}`;
+    const now = new Date();
+    const nowTime = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
     const roomBookings = bookings
       .filter(
         (booking) => booking.roomId === roomId && booking.date === todayKey,
@@ -340,6 +464,12 @@ function App() {
     );
     if (ongoing) return null;
     const next = roomBookings.find((booking) => booking.start > nowTime);
+    if (next) {
+      const [hours, minutes] = next.start.split(":").map(Number);
+      const nextStart = new Date(now);
+      nextStart.setHours(hours, minutes, 0, 0);
+      if (nextStart.getTime() - now.getTime() < 10 * 60 * 1000) return null;
+    }
     return next
       ? `Free until ${formatTime(next.start)}`
       : "Free for the rest of today";
@@ -357,9 +487,10 @@ function App() {
             onClick={() => setActiveTab("rooms")}
             aria-label="Roomly home"
           >
-            <span className="brand-mark">b</span>
+            <span className="brand-mark">B</span>
             <span>
-              Bursify<span className="brand-period">.</span>
+              <span className="brand-name">Bursify<span className="brand-period">.</span></span>
+              <small className="brand-tagline">Book &amp; practice</small>
             </span>
           </a>
           <button
@@ -386,17 +517,7 @@ function App() {
                 day: "numeric",
               })}
             </p>
-            <h1>
-              Find your <span>flow.</span>
-            </h1>
             <p className="welcome-copy">Music is a language without words.</p>
-            <b className="welcome-copy">- a wise man</b>
-          </div>
-          <div className="welcome-art" aria-hidden="true">
-            <span className="art-sun" />
-            <span className="art-note">♪</span>
-            <span className="art-wave art-wave-one" />
-            <span className="art-wave art-wave-two" />
           </div>
         </section>
 
@@ -461,6 +582,7 @@ function App() {
                     className={`availability-card${selectedRoom === room.id ? " room-active" : ""}`}
                     onClick={() => {
                       setSelectedRoom(room.id);
+                      setSelectedDate(todayKey);
                       setActiveTab("rooms");
                     }}
                   >
@@ -508,9 +630,11 @@ function App() {
               </p>
               <h2>Room schedule</h2>
             </div>
-            <button className="book-button" onClick={() => openBooking()}>
-              <Icon name="plus" size={17} /> Book time
-            </button>
+            {!isSelectedDatePast && (
+              <button className="book-button" onClick={() => openBooking()}>
+                <Icon name="plus" size={17} /> Book time
+              </button>
+            )}
           </div>
           <div className="room-tabs" aria-label="Choose a room">
             {rooms.map((room) => (
@@ -536,7 +660,7 @@ function App() {
               </span>
             </div>
             {dayBookings.length ? (
-              <div className="timeline">
+              <div className={`timeline${isSelectedDatePast ? " past-schedule" : ""}`}>
                 {dayBookings.map((booking) => (
                   <div
                     className={`timeline-row${booking.mine ? " is-mine" : ""}`}
@@ -555,6 +679,7 @@ function App() {
                           ? "My practice"
                           : `${booking.name}`}
                       </strong>
+                      {booking.note && <small className="booking-note">{booking.note}</small>}
                       <span>
                         <Icon name="clock" size={13} />{" "}
                         {formatTime(booking.start)} – {formatTime(booking.end)}
@@ -573,7 +698,9 @@ function App() {
                 </span>
                 <strong>A clear day ahead</strong>
                 <span>No bookings yet. Make this room yours for a while.</span>
-                <button onClick={() => openBooking()}>Book this room</button>
+                {!isSelectedDatePast && (
+                  <button onClick={() => openBooking()}>Book this room</button>
+                )}
               </div>
             )}
           </div>
@@ -592,22 +719,36 @@ function App() {
             </span>
             <span className="updates-copy">
               <strong>Booking updates</strong>
-              <small>Recent changes around your rooms</small>
+              <small>Changes from the last 24 hours</small>
             </span>
-            <span className="updates-count">{updates.length}</span>
+            <span className="updates-count">{recentUpdates.length}</span>
             <Icon name="chevron" size={18} />
           </button>
           {updatesOpen && (
             <div className="updates-list">
-              {updates.slice(0, 4).map((update) => (
-                <div className="update-item" key={update.id}>
-                  <span className="update-dot" />
-                  <span>
-                    <strong>{update.text}</strong>
-                    <small>{update.time}</small>
-                  </span>
-                </div>
-              ))}
+              {recentUpdates.length ? (
+                recentUpdates.map((update) => (
+                  <div className="update-item" key={update.id}>
+                    <span className="update-dot" />
+                    <div className="update-content">
+                      <strong>{update.action} · {update.roomName}</strong>
+                      <span className="update-booking-period">
+                        {formatBookingPeriod(
+                          update.bookingDate,
+                          update.bookingStart,
+                          update.bookingEnd,
+                        )}
+                      </span>
+                      <span>{update.person}</span>
+                      <time dateTime={new Date(update.createdAt).toISOString()}>
+                        {formatUpdateAge(update.createdAt, currentTime)}
+                      </time>
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <p className="updates-empty">No updates in the last 24 hours.</p>
+              )}
             </div>
           )}
         </section>
@@ -778,19 +919,41 @@ function App() {
               name="date"
               type="date"
               min={todayKey}
-              defaultValue={dialog.date}
+              max={maxBookingDate}
+              value={dialog.date}
+              onChange={(event) =>
+                setDialog((current) => ({
+                  ...current,
+                  date: event.target.value,
+                }))
+              }
               required
             />
             <div className="time-fields">
               <div>
-                <label className="field-label" htmlFor="booking-start">
-                  From
-                </label>
+                <div className="time-field-heading">
+                  <label className="field-label" htmlFor="booking-start">
+                    From
+                  </label>
+                  <button
+                    className="now-button"
+                    type="button"
+                    onClick={setBookingStartToNow}
+                  >
+                    Now
+                  </button>
+                </div>
                 <input
                   id="booking-start"
                   name="start"
                   type="time"
-                  defaultValue={dialog.start}
+                  value={dialog.start}
+                  onChange={(event) =>
+                    setDialog((current) => ({
+                      ...current,
+                      start: event.target.value,
+                    }))
+                  }
                   required
                 />
               </div>
@@ -802,14 +965,31 @@ function App() {
                   id="booking-end"
                   name="end"
                   type="time"
-                  defaultValue={dialog.end}
+                  value={dialog.end}
+                  onChange={(event) =>
+                    setDialog((current) => ({
+                      ...current,
+                      end: event.target.value,
+                    }))
+                  }
                   required
                 />
               </div>
             </div>
+            <label className="field-label" htmlFor="booking-note">
+              Notes <span className="optional-label">Optional · visible to others</span>
+            </label>
+            <textarea
+              id="booking-note"
+              name="note"
+              maxLength={180}
+              placeholder="Add a note or comment..."
+              defaultValue={dialog.note}
+              rows={3}
+            />
             <p className="form-hint">
-              <Icon name="clock" size={15} /> Pick any time that works. No fixed
-              slots.
+              <Icon name="clock" size={15} /> Any time, no fixed slots · up to
+              3 weeks ahead.
             </p>
             {notice && (
               <p className="form-error" role="alert">
