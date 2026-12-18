@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import "./App.css";
 
 const rooms = [
-  { id: "room-1", name: "Room 01", detail: "Ground floor · Piano" },
-  { id: "room-2", name: "Room 02", detail: "Ground floor · Guitar" },
-  { id: "room-3", name: "Room 03", detail: "First floor · Drums" },
-  { id: "room-4", name: "Room 04", detail: "First floor · Open space" },
+  { id: "room-1", name: "Ür 1", detail: "Ground floor · Piano" },
+  { id: "room-2", name: "Ür 2", detail: "Ground floor · Guitar" },
+  { id: "room-3", name: "Fr", detail: "First floor · Drums" },
+  { id: "room-4", name: "Sr", detail: "First floor · Open space" },
 ];
 
 const today = new Date();
@@ -54,6 +54,8 @@ const formatUpdateAge = (createdAt, currentTime) => {
 
 const updateRetentionMs = 24 * 60 * 60 * 1000;
 const currentUserName = "Sanyam Jain";
+const scheduleHours = Array.from({ length: 24 }, (_, hour) => hour);
+const fullDayHourHeight = 52;
 
 const initialBookings = [
   {
@@ -167,6 +169,15 @@ const initialBookings = [
     name: "Riley Chen",
     mine: false,
   },
+  {
+    id: 13,
+    roomId: "room-3",
+    date: dateKey(addDays(today, +2)),
+    start: "16:00",
+    end: "17:00",
+    name: "Riley Chen",
+    mine: false,
+  },
 ];
 
 const initialUpdates = [
@@ -227,6 +238,13 @@ function Icon({ name, size = 20 }) {
         <path d="M12 7v5l3 2" />
       </svg>
     );
+  if (name === "sun")
+    return (
+      <svg {...common}>
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" />
+      </svg>
+    );
   if (name === "calendar")
     return (
       <svg {...common}>
@@ -274,6 +292,8 @@ function App() {
   const [currentTime, setCurrentTime] = useState(initialClockTime);
   const [activeTab, setActiveTab] = useState("rooms");
   const [updatesOpen, setUpdatesOpen] = useState(false);
+  const [fullDayOpen, setFullDayOpen] = useState(false);
+  const fullDayGridRef = useRef(null);
   const [dialog, setDialog] = useState(null);
   const [notice, setNotice] = useState("");
 
@@ -289,6 +309,17 @@ function App() {
     return () => window.clearInterval(intervalId);
   }, []);
 
+  useEffect(() => {
+    if (!fullDayOpen || !fullDayGridRef.current) return;
+    const now = new Date(currentTime);
+    const scrollToNow =
+      selectedDate === dateKey(now)
+        ? ((now.getHours() * 60 + now.getMinutes()) / 60) * fullDayHourHeight -
+          160
+        : 0;
+    fullDayGridRef.current.scrollTop = Math.max(0, scrollToNow);
+  }, [fullDayOpen, selectedDate, currentTime]);
+
   const currentDate = new Date(`${selectedDate}T12:00:00`);
   const isSelectedDatePast = selectedDate < todayKey;
   const recentUpdates = updates
@@ -301,8 +332,20 @@ function App() {
     )
     .sort((a, b) => a.start.localeCompare(b.start));
   const myBookings = bookings
-    .filter((booking) => booking.mine && booking.date === selectedDate)
-    .sort((a, b) => a.start.localeCompare(b.start));
+    .filter((booking) => booking.mine && booking.date >= todayKey)
+    .sort(
+      (a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start),
+    );
+  const todayBookings = myBookings.filter(
+    (booking) => booking.date === todayKey,
+  );
+  const upcomingBookings = myBookings.filter(
+    (booking) => booking.date > todayKey,
+  );
+  const bookingGroups = [
+    { title: "Today", bookings: todayBookings },
+    { title: "Upcoming", bookings: upcomingBookings },
+  ].filter((group) => group.bookings.length > 0);
 
   function openBooking(booking = null) {
     const nextStart = new Date();
@@ -451,6 +494,66 @@ function App() {
     ]);
   }
 
+  function isBookingInProgress(booking) {
+    const now = new Date(currentTime);
+    const timeKey = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    return (
+      booking.date === dateKey(now) &&
+      booking.start <= timeKey &&
+      booking.end > timeKey
+    );
+  }
+
+  function isBookingDone(booking) {
+    const now = new Date(currentTime);
+    const todayDate = dateKey(now);
+    const timeKey = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    return (
+      booking.done ||
+      booking.date < todayDate ||
+      (booking.date === todayDate && booking.end <= timeKey)
+    );
+  }
+
+  function freeBookingNow(booking) {
+    const roomName = rooms.find((room) => room.id === booking.roomId).name;
+    const confirmed = window.confirm(
+      `Free ${roomName} now? This will end your booking early and let others use the room.`,
+    );
+    if (!confirmed) return;
+
+    const now = new Date();
+    now.setSeconds(0, 0);
+    now.setMinutes(now.getMinutes() + 1);
+    const endMinutes = Math.min(
+      now.getHours() * 60 + now.getMinutes(),
+      23 * 60 + 59,
+    );
+    const newEnd = `${pad(Math.floor(endMinutes / 60))}:${pad(endMinutes % 60)}`;
+
+    if (newEnd <= booking.start) return;
+
+    setBookings((current) =>
+      current.map((item) =>
+        item.id === booking.id ? { ...item, end: newEnd, done: true } : item,
+      ),
+    );
+    setCurrentTime(Date.now());
+    setUpdates((current) => [
+      {
+        id: Date.now(),
+        action: "Room freed early",
+        roomName,
+        person: currentUserName,
+        bookingDate: booking.date,
+        bookingStart: booking.start,
+        bookingEnd: newEnd,
+        createdAt: Date.now(),
+      },
+      ...current,
+    ]);
+  }
+
   function getRoomAvailability(roomId) {
     const now = new Date();
     const nowTime = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
@@ -489,7 +592,9 @@ function App() {
           >
             <span className="brand-mark">B</span>
             <span>
-              <span className="brand-name">Bursify<span className="brand-period">.</span></span>
+              <span className="brand-name">
+                Bursify<span className="brand-period">.</span>
+              </span>
               <small className="brand-tagline">Book &amp; practice</small>
             </span>
           </a>
@@ -652,15 +757,109 @@ function App() {
             <div className="schedule-card-head">
               <div>
                 <strong>{selectedRoomInfo.name}</strong>
-                <span>{selectedRoomInfo.detail}</span>
               </div>
-              <span className="schedule-date">
-                <Icon name="calendar" size={15} />
-                {formatDay(currentDate, { month: "short", day: "numeric" })}
-              </span>
+              <div className="schedule-card-actions">
+                <button
+                  type="button"
+                  className="day-view-toggle"
+                  onClick={() => setFullDayOpen((open) => !open)}
+                  aria-expanded={fullDayOpen}
+                >
+                  {fullDayOpen ? "Compact" : "Show full schedule"}
+                </button>
+                <label className="schedule-date date-picker-button">
+                  <Icon name="calendar" size={15} />
+                  <span>
+                    {formatDay(currentDate, { month: "short", day: "numeric" })}
+                  </span>
+                  <input
+                    type="date"
+                    aria-label="Choose schedule date"
+                    min={todayKey}
+                    max={maxBookingDate}
+                    value={selectedDate}
+                    onChange={(event) => {
+                      setSelectedDate(event.target.value);
+                      setActiveTab("rooms");
+                    }}
+                  />
+                </label>
+              </div>
             </div>
-            {dayBookings.length ? (
-              <div className={`timeline${isSelectedDatePast ? " past-schedule" : ""}`}>
+            {fullDayOpen ? (
+              <div
+                className="full-day-grid"
+                aria-label="Full day room schedule"
+                ref={fullDayGridRef}
+              >
+                <div className="full-day-inner">
+                  <div className="full-day-labels">
+                    {scheduleHours.map((hour) => (
+                      <time key={hour}>{formatTime(`${pad(hour)}:00`)}</time>
+                    ))}
+                  </div>
+                  <div className="full-day-track">
+                    {dayBookings.map((booking) => {
+                      const [startHour, startMinute] = booking.start
+                        .split(":")
+                        .map(Number);
+                      const [endHour, endMinute] = booking.end
+                        .split(":")
+                        .map(Number);
+                      const startMinutes = startHour * 60 + startMinute;
+                      const durationMinutes =
+                        endHour * 60 + endMinute - startMinutes;
+                      const title =
+                        booking.name === "You" ? "My practice" : booking.name;
+
+                      return (
+                        <article
+                          className={`full-day-booking${booking.mine ? " is-mine" : ""}`}
+                          key={booking.id}
+                          title={`${title}: ${formatTime(booking.start)} – ${formatTime(booking.end)}${booking.note ? ` · ${booking.note}` : ""}`}
+                          style={{
+                            top: `${(startMinutes / 60) * fullDayHourHeight}px`,
+                            height: `${(durationMinutes / 60) * fullDayHourHeight}px`,
+                          }}
+                        >
+                          <strong>{title}</strong>
+                          <span>
+                            {formatTime(booking.start)} –{" "}
+                            {formatTime(booking.end)}
+                          </span>
+                          {booking.note && <small>{booking.note}</small>}
+                        </article>
+                      );
+                    })}
+                    {selectedDate === dateKey(new Date(currentTime)) && (
+                      <div
+                        className="current-time-line"
+                        style={{
+                          top: `${
+                            ((new Date(currentTime).getHours() * 60 +
+                              new Date(currentTime).getMinutes()) /
+                              60) *
+                            fullDayHourHeight
+                          }px`,
+                        }}
+                        aria-label={`Current time: ${formatTime(
+                          `${pad(new Date(currentTime).getHours())}:${pad(new Date(currentTime).getMinutes())}`,
+                        )}`}
+                      >
+                        <span>
+                          {formatTime(
+                            `${pad(new Date(currentTime).getHours())}:${pad(new Date(currentTime).getMinutes())}`,
+                          )}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ) : dayBookings.length ? (
+              <div
+                className={`timeline${isSelectedDatePast ? " past-schedule" : ""}`}
+              >
                 {dayBookings.map((booking) => (
                   <div
                     className={`timeline-row${booking.mine ? " is-mine" : ""}`}
@@ -679,27 +878,49 @@ function App() {
                           ? "My practice"
                           : `${booking.name}`}
                       </strong>
-                      {booking.note && <small className="booking-note">{booking.note}</small>}
+                      {booking.note && (
+                        <small className="booking-note">{booking.note}</small>
+                      )}
                       <span>
                         <Icon name="clock" size={13} />{" "}
                         {formatTime(booking.start)} – {formatTime(booking.end)}
                       </span>
                     </div>
-                    <span className="booking-duration">
-                      {formatDuration(booking.start, booking.end)}
-                    </span>
+                    {isBookingDone(booking) ? (
+                      <span className="booking-done">Done</span>
+                    ) : (
+                      <span className="booking-duration">
+                        {formatDuration(booking.start, booking.end)}
+                      </span>
+                    )}
                   </div>
                 ))}
               </div>
             ) : (
               <div className="schedule-empty">
-                <span className="empty-icon">
-                  <Icon name="clock" size={20} />
-                </span>
-                <strong>A clear day ahead</strong>
-                <span>No bookings yet. Make this room yours for a while.</span>
-                {!isSelectedDatePast && (
-                  <button onClick={() => openBooking()}>Book this room</button>
+                {isSelectedDatePast ? (
+                  <>
+                    <span className="empty-icon sleepy-icon" aria-hidden="true">
+                      😴
+                    </span>
+                    <strong>No bookings on this day</strong>
+                  </>
+                ) : (
+                  <>
+                    <span className="empty-icon">
+                      <Icon
+                        name={selectedDate > todayKey ? "sun" : "clock"}
+                        size={20}
+                      />
+                    </span>
+                    <strong>A clear day ahead</strong>
+                    <span>
+                      No bookings yet. Make this room yours for a while.
+                    </span>
+                    <button onClick={() => openBooking()}>
+                      Book this room
+                    </button>
+                  </>
                 )}
               </div>
             )}
@@ -731,7 +952,9 @@ function App() {
                   <div className="update-item" key={update.id}>
                     <span className="update-dot" />
                     <div className="update-content">
-                      <strong>{update.action} · {update.roomName}</strong>
+                      <strong>
+                        {update.action} · {update.roomName}
+                      </strong>
                       <span className="update-booking-period">
                         {formatBookingPeriod(
                           update.bookingDate,
@@ -747,7 +970,9 @@ function App() {
                   </div>
                 ))
               ) : (
-                <p className="updates-empty">No updates in the last 24 hours.</p>
+                <p className="updates-empty">
+                  No updates in the last 24 hours.
+                </p>
               )}
             </div>
           )}
@@ -762,47 +987,75 @@ function App() {
               </div>
               <span className="booking-count">
                 {myBookings.length}{" "}
-                {selectedDate === todayKey ? "today" : "this day"}
+                {myBookings.length === 1 ? "booking" : "bookings"}
               </span>
             </div>
             {myBookings.length ? (
-              myBookings.map((booking) => (
-                <article className="my-booking-card" key={booking.id}>
-                  <span className="my-booking-date">
-                    {formatTime(booking.start).replace(/ [AP]M$/, "")}
-                    <small>{formatTime(booking.start).slice(-2)}</small>
-                  </span>
-                  <div className="my-booking-info">
-                    <strong>
-                      {rooms.find((room) => room.id === booking.roomId).name}
-                    </strong>
-                    <span>
-                      {formatTime(booking.start)} – {formatTime(booking.end)}
-                    </span>
-                  </div>
-                  <button
-                    onClick={() => openBooking(booking)}
-                    className="text-button"
-                  >
-                    Edit
-                  </button>
-                  <button
-                    onClick={() => cancelBooking(booking)}
-                    className="text-button cancel-button"
-                  >
-                    Cancel
-                  </button>
-                </article>
+              bookingGroups.map((group) => (
+                <div className="booking-group" key={group.title}>
+                  <h3>{group.title}</h3>
+                  {group.bookings.map((booking) => {
+                    const bookingDate = new Date(`${booking.date}T12:00:00`);
+                    const dateLabel =
+                      booking.date === todayKey
+                        ? "Today"
+                        : booking.date === dateKey(addDays(today, 1))
+                          ? "Tomorrow"
+                          : formatDay(bookingDate, {
+                              weekday: "short",
+                              month: "short",
+                              day: "numeric",
+                            });
+
+                    return (
+                      <article className="my-booking-card" key={booking.id}>
+                        <div className="my-booking-info">
+                          <strong>
+                            {
+                              rooms.find((room) => room.id === booking.roomId)
+                                .name
+                            }
+                          </strong>
+                          <span className="my-booking-day">{dateLabel}</span>
+                          <span>
+                            {formatTime(booking.start)} –{" "}
+                            {formatTime(booking.end)}
+                          </span>
+                        </div>
+                        {isBookingDone(booking) ? (
+                          <span className="booking-done">Done</span>
+                        ) : (
+                          <>
+                            <button
+                              onClick={() => openBooking(booking)}
+                              className="text-button"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              onClick={() => cancelBooking(booking)}
+                              className="text-button cancel-button"
+                            >
+                              Cancel
+                            </button>
+                            {isBookingInProgress(booking) && (
+                              <button
+                                onClick={() => freeBookingNow(booking)}
+                                className="text-button free-now-button"
+                              >
+                                End
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </article>
+                    );
+                  })}
+                </div>
               ))
             ) : (
               <div className="no-bookings">
-                <span>
-                  No bookings for{" "}
-                  {selectedDate === todayKey
-                    ? "today"
-                    : formatDay(currentDate, { weekday: "long" })}
-                  .
-                </span>
+                <span>No upcoming bookings yet.</span>
                 <button onClick={() => openBooking()}>Book a room</button>
               </div>
             )}
@@ -977,7 +1230,10 @@ function App() {
               </div>
             </div>
             <label className="field-label" htmlFor="booking-note">
-              Notes <span className="optional-label">Optional · visible to others</span>
+              Notes{" "}
+              <span className="optional-label">
+                Optional · visible to others
+              </span>
             </label>
             <textarea
               id="booking-note"
@@ -988,8 +1244,8 @@ function App() {
               rows={3}
             />
             <p className="form-hint">
-              <Icon name="clock" size={15} /> Any time, no fixed slots · up to
-              3 weeks ahead.
+              <Icon name="clock" size={15} /> Any time, no fixed slots · up to 3
+              weeks ahead.
             </p>
             {notice && (
               <p className="form-error" role="alert">
