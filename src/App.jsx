@@ -1,28 +1,30 @@
+import { Temporal } from "@js-temporal/polyfill";
 import { useEffect, useRef, useState } from "react";
+import { AuthGate } from "./auth/AuthGate";
+import { loadBookingData } from "./lib/bookingData";
+import {
+  addBerlinDays,
+  berlinClockTime,
+  berlinDateForDisplay,
+  berlinDateKey,
+  berlinStartOfDay,
+  berlinWallTimeToInstant,
+  BERLIN_TIME_ZONE,
+} from "./lib/berlinTime";
+import { supabase } from "./lib/supabase";
+import { useSupabaseAuth } from "./auth/useSupabaseAuth";
 import "./App.css";
 
-const rooms = [
-  { id: "room-1", name: "Ür 1", detail: "Ground floor · Piano" },
-  { id: "room-2", name: "Ür 2", detail: "Ground floor · Guitar" },
-  { id: "room-3", name: "Fr", detail: "First floor · Drums" },
-  { id: "room-4", name: "Sr", detail: "First floor · Open space" },
-];
-
-const today = new Date();
 const pad = (value) => String(value).padStart(2, "0");
-const dateKey = (date) =>
-  `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-const addDays = (date, amount) => {
-  const next = new Date(date);
-  next.setDate(next.getDate() + amount);
-  return next;
-};
-const maxBookingDate = dateKey(addDays(today, 21));
+const dateKey = berlinDateKey;
+const addDays = (date, amount) =>
+  berlinDateForDisplay(addBerlinDays(dateKey(date), amount));
 const formatTime = (time) => {
   const [hours, minutes] = time.split(":").map(Number);
-  return new Date(2000, 0, 1, hours, minutes).toLocaleTimeString([], {
+  return new Date(Date.UTC(2000, 0, 1, hours, minutes)).toLocaleTimeString([], {
     hour: "numeric",
     minute: "2-digit",
+    timeZone: "UTC",
   });
 };
 const formatDuration = (start, end) => {
@@ -33,17 +35,34 @@ const formatDuration = (start, end) => {
   const remainder = minutes % 60;
   return `${hours ? `${hours}h` : ""}${remainder ? ` ${remainder}m` : ""}`.trim();
 };
-const formatDay = (date, options) => date.toLocaleDateString("en-US", options);
-const formatBookingPeriod = (date, start, end) => {
+const formatDay = (date, options) =>
+  date.toLocaleDateString("en-US", { ...options, timeZone: "UTC" });
+const formatBookingClockRange = (booking) =>
+  `${formatTime(booking.start)} – ${formatTime(booking.end)}${
+    booking.endDate !== booking.date
+      ? ` (+${formatDay(berlinDateForDisplay(booking.endDate), {
+          weekday: "short",
+        })})`
+      : ""
+  }`;
+const formatBookingPeriod = (date, start, end, endDate = date) => {
   const dateLabel =
-    date === dateKey(today)
+    date === berlinDateKey()
       ? "Today"
-      : formatDay(new Date(`${date}T12:00:00`), {
+      : formatDay(berlinDateForDisplay(date), {
           weekday: "short",
           month: "short",
           day: "numeric",
         });
-  return `${dateLabel} · ${formatTime(start)} – ${formatTime(end)}`;
+  const endLabel =
+    endDate !== date
+      ? ` (+${formatDay(berlinDateForDisplay(endDate), {
+          weekday: "short",
+          month: "short",
+          day: "numeric",
+        })})`
+      : "";
+  return `${dateLabel} · ${formatTime(start)} – ${formatTime(end)}${endLabel}`;
 };
 const formatUpdateAge = (createdAt, currentTime) => {
   const minutes = Math.floor((currentTime - createdAt) / 60000);
@@ -53,155 +72,8 @@ const formatUpdateAge = (createdAt, currentTime) => {
 };
 
 const updateRetentionMs = 24 * 60 * 60 * 1000;
-const currentUserName = "Sanyam Jain";
 const scheduleHours = Array.from({ length: 24 }, (_, hour) => hour);
 const fullDayHourHeight = 52;
-
-const initialBookings = [
-  {
-    id: 1,
-    roomId: "room-1",
-    date: dateKey(today),
-    start: "09:00",
-    end: "10:30",
-    name: "Alex Morgan",
-    mine: false,
-    note: "Bringing my sheet music.",
-  },
-  {
-    id: 2,
-    roomId: "room-1",
-    date: dateKey(today),
-    start: "14:00",
-    end: "15:30",
-    name: "Jamie Lee",
-    mine: false,
-    note: "Working on the new set.",
-  },
-  {
-    id: 3,
-    roomId: "room-1",
-    date: dateKey(today),
-    start: "17:00",
-    end: "18:30",
-    name: "Sam Rivera",
-    mine: false,
-  },
-  {
-    id: 4,
-    roomId: "room-2",
-    date: dateKey(today),
-    start: "10:00",
-    end: "11:00",
-    name: "Taylor Kim",
-    mine: false,
-  },
-  {
-    id: 5,
-    roomId: "room-2",
-    date: dateKey(today),
-    start: "13:00",
-    end: "14:30",
-    name: "You",
-    mine: true,
-  },
-  {
-    id: 6,
-    roomId: "room-3",
-    date: dateKey(today),
-    start: "11:30",
-    end: "13:00",
-    name: "Jordan Park",
-    mine: false,
-  },
-  {
-    id: 7,
-    roomId: "room-3",
-    date: dateKey(today),
-    start: "16:00",
-    end: "17:00",
-    name: "Casey Jones",
-    mine: false,
-  },
-  {
-    id: 8,
-    roomId: "room-4",
-    date: dateKey(today),
-    start: "15:00",
-    end: "16:00",
-    name: "Riley Chen",
-    mine: false,
-  },
-  {
-    id: 9,
-    roomId: "room-3",
-    date: dateKey(addDays(today, 1)),
-    start: "10:00",
-    end: "11:30",
-    name: "Alex Morgan",
-    mine: false,
-  },
-  {
-    id: 10,
-    roomId: "room-2",
-    date: dateKey(addDays(today, 2)),
-    start: "14:00",
-    end: "15:00",
-    name: "Taylor Kim",
-    mine: false,
-  },
-  {
-    id: 11,
-    roomId: "room-1",
-    date: dateKey(addDays(today, -1)),
-    start: "10:00",
-    end: "11:30",
-    name: "Jordan Park",
-    mine: false,
-    note: "Practicing for Friday's show.",
-  },
-  {
-    id: 12,
-    roomId: "room-3",
-    date: dateKey(addDays(today, -2)),
-    start: "16:00",
-    end: "17:00",
-    name: "Riley Chen",
-    mine: false,
-  },
-  {
-    id: 13,
-    roomId: "room-3",
-    date: dateKey(addDays(today, +2)),
-    start: "16:00",
-    end: "17:00",
-    name: "Riley Chen",
-    mine: false,
-  },
-];
-
-const initialUpdates = [
-  {
-    id: 1,
-    action: "Booking updated",
-    roomName: "Room 01",
-    person: "Jamie Lee",
-    bookingDate: dateKey(today),
-    bookingStart: "16:00",
-    bookingEnd: "17:00",
-    createdAt: Date.now() - 2 * 60 * 60 * 1000,
-  },
-  {
-    id: 2,
-    action: "Booking cancelled",
-    roomName: "Room 03",
-    person: "Jordan Park",
-    bookingDate: dateKey(today),
-    bookingStart: "11:00",
-    bookingEnd: "12:00",
-    createdAt: Date.now() - 20 * 60 * 60 * 1000,
-  },
-];
 
 const initialClockTime = Date.now();
 
@@ -276,26 +148,156 @@ function Icon({ name, size = 20 }) {
         <path d="m18 6-12 12M6 6l12 12" />
       </svg>
     );
+  if (name === "refresh")
+    return (
+      <svg {...common}>
+        <path d="M20 7v5h-5M4 17v-5h5" />
+        <path d="M5.6 9a7 7 0 0 1 11.6-2L20 12M4 12l2.8 5a7 7 0 0 0 11.6-2" />
+      </svg>
+    );
   return null;
 }
 
+function DataStatus({ title, message, onRetry }) {
+  return (
+    <main className="auth-page">
+      <section className="auth-card" role="status">
+        <span className="auth-brand-mark">B</span>
+        <p className="eyebrow">Bursify · Practice rooms</p>
+        <h1>{title}</h1>
+        <p className="auth-message">{message}</p>
+        {onRetry && (
+          <button className="dialog-primary" onClick={onRetry}>
+            Retry
+          </button>
+        )}
+      </section>
+    </main>
+  );
+}
+
 function App() {
-  const todayKey = dateKey(today);
-  const weekStart = addDays(today, -((today.getDay() + 6) % 7));
+  const auth = useSupabaseAuth();
+  const currentUserName = auth.profile?.display_name || "Resident";
+  const firstName = currentUserName.split(/\s+/)[0];
+  const [currentTime, setCurrentTime] = useState(initialClockTime);
+  const todayKey = berlinDateKey(currentTime);
+  const today = berlinDateForDisplay(todayKey);
+  const maxBookingDate = dateKey(addDays(today, 21));
+  const weekStart = addDays(
+    today,
+    -(Temporal.PlainDate.from(todayKey).dayOfWeek - 1),
+  );
   const week = Array.from({ length: 7 }, (_, index) =>
     addDays(weekStart, index),
   );
   const [selectedDate, setSelectedDate] = useState(todayKey);
-  const [selectedRoom, setSelectedRoom] = useState(rooms[0].id);
-  const [bookings, setBookings] = useState(initialBookings);
-  const [updates, setUpdates] = useState(initialUpdates);
-  const [currentTime, setCurrentTime] = useState(initialClockTime);
+  const [selectedRoom, setSelectedRoom] = useState("room-1");
+  const [rooms, setRooms] = useState([]);
+  const [bookings, setBookings] = useState([]);
+  const [myBookingRows, setMyBookings] = useState([]);
+  const [updates, setUpdates] = useState([]);
+  const [dataLoading, setDataLoading] = useState(true);
+  const [dataError, setDataError] = useState("");
+  const [dataUserId, setDataUserId] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState("");
+  const [lastRefreshed, setLastRefreshed] = useState(null);
+  const [mutationLoading, setMutationLoading] = useState(false);
+  const [actionError, setActionError] = useState("");
   const [activeTab, setActiveTab] = useState("rooms");
   const [updatesOpen, setUpdatesOpen] = useState(false);
   const [fullDayOpen, setFullDayOpen] = useState(false);
   const fullDayGridRef = useRef(null);
   const [dialog, setDialog] = useState(null);
   const [notice, setNotice] = useState("");
+  const [profileName, setProfileName] = useState("");
+  const [recoveryEmail, setRecoveryEmail] = useState("");
+  const [profileMessage, setProfileMessage] = useState("");
+  const [profileError, setProfileError] = useState("");
+  const [profileBusy, setProfileBusy] = useState(false);
+
+  async function refreshData() {
+    const hasCurrentData = dataUserId === auth.session?.user.id;
+    setRefreshing(true);
+    setRefreshError("");
+    try {
+      const { data, error } = await loadBookingData();
+      if (error) {
+        if (hasCurrentData) setRefreshError(error.message);
+        else setDataError(error.message);
+        setDataLoading(false);
+        return false;
+      }
+      setRooms(data.rooms);
+      setBookings(data.bookings);
+      setMyBookings(data.myBookings);
+      setUpdates(data.updates);
+      setDataUserId(auth.session?.user.id ?? null);
+      setLastRefreshed(Date.now());
+      setDataError("");
+      setSelectedRoom((current) =>
+        data.rooms.some((room) => room.id === current)
+          ? current
+          : data.rooms[0]?.id,
+      );
+      setDataLoading(false);
+      return true;
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Couldn't load booking data.";
+      if (hasCurrentData) setRefreshError(message);
+      else setDataError(message);
+      setDataLoading(false);
+      return false;
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!auth.session?.user.id || !auth.profile) return;
+    let active = true;
+    async function loadInitialData() {
+      try {
+        const { data, error } = await loadBookingData();
+        if (!active) return;
+        if (error) {
+          setDataError(error.message);
+        } else {
+          setRooms(data.rooms);
+          setBookings(data.bookings);
+          setMyBookings(data.myBookings);
+          setUpdates(data.updates);
+          setDataUserId(auth.session.user.id);
+          setLastRefreshed(Date.now());
+          setSelectedRoom((current) =>
+            data.rooms.some((room) => room.id === current)
+              ? current
+              : data.rooms[0]?.id,
+          );
+        }
+      } catch (error) {
+        if (!active) return;
+        setDataError(
+          error instanceof Error ? error.message : "Couldn't load booking data.",
+        );
+      } finally {
+        if (active) setDataLoading(false);
+      }
+    }
+
+    loadInitialData();
+    return () => {
+      active = false;
+    };
+  }, [auth.session, auth.profile]);
+
+  function retryDataLoad() {
+    setDataError("");
+    setDataLoading(true);
+    refreshData();
+  }
 
   useEffect(() => {
     const intervalId = window.setInterval(() => {
@@ -311,31 +313,96 @@ function App() {
 
   useEffect(() => {
     if (!fullDayOpen || !fullDayGridRef.current) return;
-    const now = new Date(currentTime);
+    const now = Temporal.Instant.fromEpochMilliseconds(currentTime)
+      .toZonedDateTimeISO(BERLIN_TIME_ZONE);
     const scrollToNow =
-      selectedDate === dateKey(now)
-        ? ((now.getHours() * 60 + now.getMinutes()) / 60) * fullDayHourHeight -
+      selectedDate === now.toPlainDate().toString()
+        ? ((now.hour * 60 + now.minute) / 60) * fullDayHourHeight -
           160
         : 0;
     fullDayGridRef.current.scrollTop = Math.max(0, scrollToNow);
   }, [fullDayOpen, selectedDate, currentTime]);
 
-  const currentDate = new Date(`${selectedDate}T12:00:00`);
+  if (
+    auth.authLoading ||
+    (auth.session && auth.profileLoading) ||
+    !auth.session ||
+    !auth.profile ||
+    auth.authError ||
+    auth.profileError
+  ) {
+    return <AuthGate auth={auth} />;
+  }
+  if (dataLoading) {
+    return (
+      <DataStatus title="Loading shared schedule" message="Connecting to your development database…" />
+    );
+  }
+  if (dataError) {
+    return (
+      <DataStatus
+        title="Couldn't load booking data"
+        message={dataError}
+        onRetry={retryDataLoad}
+      />
+    );
+  }
+  if (dataUserId !== auth.session.user.id) {
+    return (
+      <DataStatus title="Loading shared schedule" message="Switching to your account…" />
+    );
+  }
+  if (!rooms.length) {
+    return (
+      <DataStatus
+        title="No practice rooms available"
+        message="The development database returned no active rooms."
+        onRetry={retryDataLoad}
+      />
+    );
+  }
+
+  const currentDate = berlinDateForDisplay(selectedDate);
   const isSelectedDatePast = selectedDate < todayKey;
   const recentUpdates = updates
     .filter((update) => currentTime - update.createdAt < updateRetentionMs)
     .sort((a, b) => b.createdAt - a.createdAt);
+  const dayStart = berlinStartOfDay(selectedDate);
+  const dayEnd = berlinStartOfDay(addBerlinDays(selectedDate, 1));
   const dayBookings = bookings
     .filter(
       (booking) =>
-        booking.roomId === selectedRoom && booking.date === selectedDate,
+        booking.roomId === selectedRoom &&
+        Temporal.Instant.compare(
+          Temporal.Instant.from(booking.endsAt),
+          dayStart,
+        ) > 0 &&
+        Temporal.Instant.compare(
+          Temporal.Instant.from(booking.startsAt),
+          dayEnd,
+        ) < 0,
     )
+    .map((booking) => {
+      const start = Temporal.Instant.from(booking.startsAt);
+      const end = Temporal.Instant.from(booking.endsAt);
+      const visibleStart =
+        Temporal.Instant.compare(start, dayStart) < 0 ? dayStart : start;
+      const visibleEnd =
+        Temporal.Instant.compare(end, dayEnd) > 0 ? dayEnd : end;
+      return {
+        ...booking,
+        date: selectedDate,
+        start: berlinClockTime(visibleStart.toString()),
+        end:
+          Temporal.Instant.compare(visibleEnd, dayEnd) === 0
+            ? "24:00"
+            : berlinClockTime(visibleEnd.toString()),
+      };
+    })
     .sort((a, b) => a.start.localeCompare(b.start));
-  const myBookings = bookings
-    .filter((booking) => booking.mine && booking.date >= todayKey)
-    .sort(
-      (a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start),
-    );
+  const myBookings = [...myBookingRows].sort(
+    (a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start),
+  );
   const todayBookings = myBookings.filter(
     (booking) => booking.date === todayKey,
   );
@@ -348,93 +415,149 @@ function App() {
   ].filter((group) => group.bookings.length > 0);
 
   function openBooking(booking = null) {
-    const nextStart = new Date();
-    nextStart.setMinutes(0, 0, 0);
-    nextStart.setHours(nextStart.getHours() + 1);
-    if (nextStart.getHours() === 23) {
-      nextStart.setDate(nextStart.getDate() + 1);
-      nextStart.setHours(9);
+    let nextStart = Temporal.Now.zonedDateTimeISO(BERLIN_TIME_ZONE)
+      .with({ minute: 0, second: 0, millisecond: 0, microsecond: 0 })
+      .add({ hours: 1 });
+    if (nextStart.hour >= 23) {
+      nextStart = nextStart.add({ days: 1 }).with({ hour: 9 });
     }
+    const defaultStart = nextStart.toPlainTime().toString({
+      smallestUnit: "minute",
+    });
+    const defaultEnd = nextStart.add({ hours: 1 }).toPlainTime().toString({
+      smallestUnit: "minute",
+    });
     const requestedDate = selectedDate < todayKey ? todayKey : selectedDate;
     const useNextHour = !booking && requestedDate === todayKey;
     setDialog({
       id: booking?.id ?? null,
       roomId: booking?.roomId ?? selectedRoom,
-      date: booking?.date ?? (useNextHour ? dateKey(nextStart) : requestedDate),
-      start:
-        booking?.start ??
-        (useNextHour ? `${pad(nextStart.getHours())}:00` : "09:00"),
-      end:
-        booking?.end ??
-        (useNextHour ? `${pad((nextStart.getHours() + 1) % 24)}:00` : "10:00"),
+      date: booking?.date ?? (useNextHour ? nextStart.toPlainDate().toString() : requestedDate),
+      start: booking?.start ?? (useNextHour ? defaultStart : "09:00"),
+      end: booking?.end ?? (useNextHour ? defaultEnd : "10:00"),
       note: booking?.note ?? "",
     });
     setNotice("");
+    setActionError("");
   }
 
-  function setBookingStartToNow() {
-    const now = new Date();
-    now.setSeconds(0, 0);
-    now.setMinutes(now.getMinutes() + 1);
-    const startMinutes = now.getHours() * 60 + now.getMinutes();
-    const [oldStartHour, oldStartMinute] = dialog.start.split(":").map(Number);
-    const [oldEndHour, oldEndMinute] = dialog.end.split(":").map(Number);
-    const oldDuration =
-      oldEndHour * 60 + oldEndMinute - oldStartHour * 60 - oldStartMinute;
-    const duration = oldDuration > 0 ? oldDuration : 60;
-    const endMinutes = Math.min(startMinutes + duration, 23 * 60 + 59);
+  async function saveProfile(event) {
+    event.preventDefault();
+    setProfileBusy(true);
+    setProfileError("");
+    setProfileMessage("");
 
-    if (endMinutes <= startMinutes) {
-      setNotice("There isn't enough time left today to start a booking now.");
+    const { error: nameError } = await auth.saveDisplayName(profileName);
+    if (nameError) {
+      setProfileError(nameError.message);
+      setProfileBusy(false);
       return;
     }
 
+    const existingEmail = auth.session.user.email;
+    const isVerified = Boolean(auth.session.user.email_confirmed_at);
+    if (
+      recoveryEmail.trim() &&
+      (!isVerified || recoveryEmail.trim() !== existingEmail)
+    ) {
+      const { error: emailError } = await auth.linkRecoveryEmail(recoveryEmail);
+      if (emailError) {
+        setProfileError(
+          `Your display name was saved, but the recovery email could not be linked: ${emailError.message}`,
+        );
+        setProfileBusy(false);
+        return;
+      }
+      setProfileMessage(
+        "Check your email and complete verification before relying on account recovery.",
+      );
+    } else {
+      setProfileMessage("Profile saved.");
+    }
+    setProfileBusy(false);
+  }
+
+  function setBookingStartToNow() {
+    const now = Temporal.Now.zonedDateTimeISO(BERLIN_TIME_ZONE)
+      .add({ minutes: 1 })
+      .with({ second: 0, millisecond: 0, microsecond: 0 });
+    const [oldStartHour, oldStartMinute] = dialog.start.split(":").map(Number);
+    const [oldEndHour, oldEndMinute] = dialog.end.split(":").map(Number);
+    let duration =
+      oldEndHour * 60 + oldEndMinute - oldStartHour * 60 - oldStartMinute;
+    if (duration <= 0) duration += 24 * 60;
+    if (duration <= 0 || duration > 4 * 60) duration = 60;
+    const end = now.add({ minutes: duration });
+
     setDialog((current) => ({
       ...current,
-      date: dateKey(now),
-      start: `${pad(now.getHours())}:${pad(now.getMinutes())}`,
-      end: `${pad(Math.floor(endMinutes / 60))}:${pad(endMinutes % 60)}`,
+      date: now.toPlainDate().toString(),
+      start: now.toPlainTime().toString({ smallestUnit: "minute" }),
+      end: end.toPlainTime().toString({ smallestUnit: "minute" }),
     }));
     setNotice("");
   }
 
-  function saveBooking(event) {
+  async function saveBooking(event) {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
     const next = {
-      id: dialog.id ?? Date.now(),
+      id: dialog.id,
       roomId: formData.get("roomId"),
       date: formData.get("date"),
       start: formData.get("start"),
       end: formData.get("end"),
-      note: formData.get("note").trim(),
-      name: "You",
-      mine: true,
+      note: String(formData.get("note") ?? "").trim(),
     };
 
     if (next.date > maxBookingDate) {
       setNotice("Bookings can be made up to three weeks in advance.");
       return;
     }
-    if (next.start >= next.end) {
-      setNotice("Choose an end time that comes after the start time.");
+
+    const endDate =
+      next.end <= next.start ? addBerlinDays(next.date, 1) : next.date;
+    let startInstant;
+    let endInstant;
+    try {
+      startInstant = berlinWallTimeToInstant(next.date, next.start);
+      endInstant = berlinWallTimeToInstant(endDate, next.end);
+    } catch (error) {
+      if (error instanceof RangeError) {
+        setNotice(
+          "That local time is ambiguous or skipped by the daylight-saving clock change. Choose a different time.",
+        );
+        return;
+      }
+      setNotice(error instanceof Error ? error.message : "Invalid booking time.");
       return;
     }
-    if (
-      next.date < todayKey ||
-      (next.date === todayKey &&
-        next.start <= `${pad(today.getHours())}:${pad(today.getMinutes())}`)
-    ) {
+
+    const now = Temporal.Now.instant();
+    if (Temporal.Instant.compare(startInstant, now) <= 0) {
       setNotice("Choose a time later than now.");
       return;
     }
+    const durationMilliseconds =
+      Number(endInstant.epochMilliseconds) -
+      Number(startInstant.epochMilliseconds);
+    if (durationMilliseconds <= 0 || durationMilliseconds > 4 * 60 * 60 * 1000) {
+      setNotice("Bookings must last no more than four hours.");
+      return;
+    }
+
     const overlaps = bookings.some(
       (booking) =>
         booking.id !== next.id &&
         booking.roomId === next.roomId &&
-        booking.date === next.date &&
-        next.start < booking.end &&
-        next.end > booking.start,
+        Temporal.Instant.compare(
+          startInstant,
+          Temporal.Instant.from(booking.endsAt),
+        ) < 0 &&
+        Temporal.Instant.compare(
+          endInstant,
+          Temporal.Instant.from(booking.startsAt),
+        ) > 0,
     );
     if (overlaps) {
       setNotice(
@@ -443,135 +566,154 @@ function App() {
       return;
     }
 
-    setBookings((current) =>
-      dialog.id
-        ? current.map((booking) => (booking.id === dialog.id ? next : booking))
-        : [...current, next],
-    );
-    setSelectedDate(next.date);
-    setSelectedRoom(next.roomId);
-    setActiveTab("rooms");
-    setDialog(null);
-    setUpdates((current) => [
-      {
-        id: Date.now(),
-        action: dialog.id ? "Booking updated" : "New booking",
-        roomName: rooms.find((room) => room.id === next.roomId).name,
-        person: currentUserName,
-        bookingDate: next.date,
-        bookingStart: next.start,
-        bookingEnd: next.end,
-        createdAt: Date.now(),
-      },
-      ...current,
-    ]);
+    setMutationLoading(true);
+    setNotice("");
+    try {
+      const { error } = await supabase.rpc(
+        dialog.id ? "update_booking" : "create_booking",
+        dialog.id
+          ? {
+              p_booking_id: dialog.id,
+              p_room_id: next.roomId,
+              p_starts_at: startInstant.toString(),
+              p_ends_at: endInstant.toString(),
+              p_note: next.note || null,
+            }
+          : {
+              p_room_id: next.roomId,
+              p_starts_at: startInstant.toString(),
+              p_ends_at: endInstant.toString(),
+              p_note: next.note || null,
+            },
+      );
+      if (error) {
+        setNotice(
+          error.code === "23P01" ||
+            error.message.includes("bookings_no_overlapping_room_reservations")
+            ? "That room was just booked for this time. Choose another time or room."
+            : error.message,
+        );
+        return;
+      }
+      await refreshData();
+      setSelectedDate(next.date);
+      setSelectedRoom(next.roomId);
+      setActiveTab("rooms");
+      setDialog(null);
+    } catch (error) {
+      setNotice(
+        error instanceof Error ? error.message : "Couldn't save the booking.",
+      );
+    } finally {
+      setMutationLoading(false);
+    }
   }
 
-  function cancelBooking(booking) {
+  async function cancelBooking(booking) {
     const roomName = rooms.find((room) => room.id === booking.roomId).name;
     const confirmed = window.confirm(
       `Cancel your ${roomName} booking?\n\n${formatBookingPeriod(
         booking.date,
         booking.start,
         booking.end,
+        booking.endDate,
       )}`,
     );
     if (!confirmed) return;
 
-    setBookings((current) => current.filter((item) => item.id !== booking.id));
-    setUpdates((current) => [
-      {
-        id: Date.now(),
-        action: "Booking cancelled",
-        roomName,
-        person: currentUserName,
-        bookingDate: booking.date,
-        bookingStart: booking.start,
-        bookingEnd: booking.end,
-        createdAt: Date.now(),
-      },
-      ...current,
-    ]);
+    setMutationLoading(true);
+    setActionError("");
+    try {
+      const { error } = await supabase.rpc("cancel_booking", {
+        p_booking_id: booking.id,
+      });
+      if (error) {
+        setActionError(error.message);
+        return;
+      }
+      await refreshData();
+    } catch (error) {
+      setActionError(
+        error instanceof Error ? error.message : "Couldn't cancel the booking.",
+      );
+    } finally {
+      setMutationLoading(false);
+    }
   }
 
   function isBookingInProgress(booking) {
-    const now = new Date(currentTime);
-    const timeKey = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    const now = Temporal.Instant.fromEpochMilliseconds(currentTime);
     return (
-      booking.date === dateKey(now) &&
-      booking.start <= timeKey &&
-      booking.end > timeKey
+      Temporal.Instant.compare(Temporal.Instant.from(booking.startsAt), now) <=
+        0 &&
+      Temporal.Instant.compare(Temporal.Instant.from(booking.endsAt), now) > 0
     );
   }
 
   function isBookingDone(booking) {
-    const now = new Date(currentTime);
-    const todayDate = dateKey(now);
-    const timeKey = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    const now = Temporal.Instant.fromEpochMilliseconds(currentTime);
     return (
-      booking.done ||
-      booking.date < todayDate ||
-      (booking.date === todayDate && booking.end <= timeKey)
+      booking.status === "released_early" ||
+      Temporal.Instant.compare(Temporal.Instant.from(booking.endsAt), now) <= 0
     );
   }
 
-  function freeBookingNow(booking) {
+  async function freeBookingNow(booking) {
     const roomName = rooms.find((room) => room.id === booking.roomId).name;
     const confirmed = window.confirm(
       `Free ${roomName} now? This will end your booking early and let others use the room.`,
     );
     if (!confirmed) return;
 
-    const now = new Date();
-    now.setSeconds(0, 0);
-    now.setMinutes(now.getMinutes() + 1);
-    const endMinutes = Math.min(
-      now.getHours() * 60 + now.getMinutes(),
-      23 * 60 + 59,
-    );
-    const newEnd = `${pad(Math.floor(endMinutes / 60))}:${pad(endMinutes % 60)}`;
-
-    if (newEnd <= booking.start) return;
-
-    setBookings((current) =>
-      current.map((item) =>
-        item.id === booking.id ? { ...item, end: newEnd, done: true } : item,
-      ),
-    );
-    setCurrentTime(Date.now());
-    setUpdates((current) => [
-      {
-        id: Date.now(),
-        action: "Room freed early",
-        roomName,
-        person: currentUserName,
-        bookingDate: booking.date,
-        bookingStart: booking.start,
-        bookingEnd: newEnd,
-        createdAt: Date.now(),
-      },
-      ...current,
-    ]);
+    setMutationLoading(true);
+    setActionError("");
+    try {
+      const { error } = await supabase.rpc("release_booking_early", {
+        p_booking_id: booking.id,
+      });
+      if (error) {
+        setActionError(error.message);
+        return;
+      }
+      await refreshData();
+      setCurrentTime(Date.now());
+    } catch (error) {
+      setActionError(
+        error instanceof Error ? error.message : "Couldn't free the room.",
+      );
+    } finally {
+      setMutationLoading(false);
+    }
   }
 
   function getRoomAvailability(roomId) {
-    const now = new Date();
-    const nowTime = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    const now = Temporal.Instant.fromEpochMilliseconds(currentTime);
     const roomBookings = bookings
-      .filter(
-        (booking) => booking.roomId === roomId && booking.date === todayKey,
-      )
-      .sort((a, b) => a.start.localeCompare(b.start));
+      .filter((booking) => booking.roomId === roomId)
+      .sort((a, b) =>
+        Temporal.Instant.compare(
+          Temporal.Instant.from(a.startsAt),
+          Temporal.Instant.from(b.startsAt),
+        ),
+      );
     const ongoing = roomBookings.find(
-      (booking) => booking.start <= nowTime && booking.end > nowTime,
+      (booking) =>
+        Temporal.Instant.compare(Temporal.Instant.from(booking.startsAt), now) <=
+          0 &&
+        Temporal.Instant.compare(Temporal.Instant.from(booking.endsAt), now) > 0,
     );
     if (ongoing) return null;
-    const next = roomBookings.find((booking) => booking.start > nowTime);
+    const next = roomBookings.find(
+      (booking) =>
+        Temporal.Instant.compare(Temporal.Instant.from(booking.startsAt), now) >
+        0,
+    );
     if (next) {
-      const [hours, minutes] = next.start.split(":").map(Number);
-      const nextStart = new Date(now);
-      nextStart.setHours(hours, minutes, 0, 0);
-      if (nextStart.getTime() - now.getTime() < 10 * 60 * 1000) return null;
+      const waitMilliseconds =
+        Number(Temporal.Instant.from(next.startsAt).epochMilliseconds) -
+        Number(now.epochMilliseconds);
+      if (waitMilliseconds < 10 * 60 * 1000) return null;
+      if (next.date !== todayKey) return "Free for the rest of today";
     }
     return next
       ? `Free until ${formatTime(next.start)}`
@@ -579,6 +721,8 @@ function App() {
   }
 
   const selectedRoomInfo = rooms.find((room) => room.id === selectedRoom);
+  const currentBerlin = Temporal.Instant.fromEpochMilliseconds(currentTime)
+    .toZonedDateTimeISO(BERLIN_TIME_ZONE);
 
   return (
     <div className="app-shell">
@@ -600,14 +744,32 @@ function App() {
           </a>
           <button
             className="profile-button"
-            onClick={() => setDialog({ profile: true })}
+            onClick={() => {
+              setProfileName(auth.profile.display_name);
+              setRecoveryEmail(
+                auth.session.user.new_email || auth.session.user.email || "",
+              );
+              setProfileMessage("");
+              setProfileError("");
+              setDialog({ profile: true });
+            }}
             aria-label="Open profile"
           >
-            <span className="profile-avatar">S</span>
-            <span className="profile-name">Sanyam</span>
+            <span className="profile-avatar">{firstName[0]?.toUpperCase()}</span>
+            <span className="profile-name">{firstName}</span>
             <Icon name="chevron" size={16} />
           </button>
         </header>
+
+        <p className="prototype-data-warning" role="note">
+          Shared schedule data is connected. Changes are saved to the
+          development database and refreshed after each action.
+        </p>
+        {actionError && (
+          <p className="booking-action-error" role="alert">
+            {actionError}
+          </p>
+        )}
 
         <section
           className={
@@ -653,7 +815,7 @@ function App() {
                   aria-pressed={selected}
                 >
                   <span>{formatDay(date, { weekday: "short" })}</span>
-                  <strong>{date.getDate()}</strong>
+                  <strong>{Number(key.slice(-2))}</strong>
                   {key === todayKey && <i />}
                 </button>
               );
@@ -673,10 +835,37 @@ function App() {
               <p className="eyebrow">A spot is waiting</p>
               <h2>Free right now</h2>
             </div>
-            <span className="live-indicator">
-              <i /> Live
-            </span>
+            <div className="availability-actions">
+              <span className="live-indicator">
+                <i /> Live
+              </span>
+              <button
+                type="button"
+                className="refresh-button"
+                onClick={refreshData}
+                disabled={refreshing}
+                aria-label="Refresh shared schedule and availability"
+              >
+                <Icon name="refresh" size={14} />
+                {refreshing ? "Refreshing…" : "Refresh"}
+              </button>
+              {lastRefreshed && (
+                <span className="refresh-time">
+                  Updated{" "}
+                  {new Date(lastRefreshed).toLocaleTimeString("en-GB", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                    timeZone: BERLIN_TIME_ZONE,
+                  })}
+                </span>
+              )}
+            </div>
           </div>
+          {refreshError && (
+            <p className="refresh-error" role="alert">
+              Couldn't refresh the schedule: {refreshError}
+            </p>
+          )}
           <div className="availability-list">
             {rooms.map((room, index) => {
               const availability = getRoomAvailability(room.id);
@@ -809,8 +998,9 @@ function App() {
                       const startMinutes = startHour * 60 + startMinute;
                       const durationMinutes =
                         endHour * 60 + endMinute - startMinutes;
-                      const title =
-                        booking.name === "You" ? "My practice" : booking.name;
+                      const title = booking.mine
+                        ? "My practice"
+                        : booking.name;
 
                       return (
                         <article
@@ -831,24 +1021,23 @@ function App() {
                         </article>
                       );
                     })}
-                    {selectedDate === dateKey(new Date(currentTime)) && (
+                    {selectedDate === currentBerlin.toPlainDate().toString() && (
                       <div
                         className="current-time-line"
                         style={{
                           top: `${
-                            ((new Date(currentTime).getHours() * 60 +
-                              new Date(currentTime).getMinutes()) /
+                            ((currentBerlin.hour * 60 + currentBerlin.minute) /
                               60) *
                             fullDayHourHeight
                           }px`,
                         }}
                         aria-label={`Current time: ${formatTime(
-                          `${pad(new Date(currentTime).getHours())}:${pad(new Date(currentTime).getMinutes())}`,
+                          `${pad(currentBerlin.hour)}:${pad(currentBerlin.minute)}`,
                         )}`}
                       >
                         <span>
                           {formatTime(
-                            `${pad(new Date(currentTime).getHours())}:${pad(new Date(currentTime).getMinutes())}`,
+                            `${pad(currentBerlin.hour)}:${pad(currentBerlin.minute)}`,
                           )}
                         </span>
                       </div>
@@ -874,16 +1063,14 @@ function App() {
                     </div>
                     <div className="booking-detail">
                       <strong>
-                        {booking.name === "You"
-                          ? "My practice"
-                          : `${booking.name}`}
+                        {booking.mine ? "My practice" : booking.name}
                       </strong>
                       {booking.note && (
                         <small className="booking-note">{booking.note}</small>
                       )}
                       <span>
                         <Icon name="clock" size={13} />{" "}
-                        {formatTime(booking.start)} – {formatTime(booking.end)}
+                        {formatBookingClockRange(booking)}
                       </span>
                     </div>
                     {isBookingDone(booking) ? (
@@ -960,6 +1147,7 @@ function App() {
                           update.bookingDate,
                           update.bookingStart,
                           update.bookingEnd,
+                          update.bookingEndDate,
                         )}
                       </span>
                       <span>{update.person}</span>
@@ -995,13 +1183,12 @@ function App() {
                 <div className="booking-group" key={group.title}>
                   <h3>{group.title}</h3>
                   {group.bookings.map((booking) => {
-                    const bookingDate = new Date(`${booking.date}T12:00:00`);
                     const dateLabel =
                       booking.date === todayKey
                         ? "Today"
                         : booking.date === dateKey(addDays(today, 1))
                           ? "Tomorrow"
-                          : formatDay(bookingDate, {
+                          : formatDay(berlinDateForDisplay(booking.date), {
                               weekday: "short",
                               month: "short",
                               day: "numeric",
@@ -1018,8 +1205,7 @@ function App() {
                           </strong>
                           <span className="my-booking-day">{dateLabel}</span>
                           <span>
-                            {formatTime(booking.start)} –{" "}
-                            {formatTime(booking.end)}
+                            {formatBookingClockRange(booking)}
                           </span>
                         </div>
                         {isBookingDone(booking) ? (
@@ -1029,12 +1215,14 @@ function App() {
                             <button
                               onClick={() => openBooking(booking)}
                               className="text-button"
+                              disabled={mutationLoading}
                             >
                               Edit
                             </button>
                             <button
                               onClick={() => cancelBooking(booking)}
                               className="text-button cancel-button"
+                              disabled={mutationLoading}
                             >
                               Cancel
                             </button>
@@ -1042,6 +1230,7 @@ function App() {
                               <button
                                 onClick={() => freeBookingNow(booking)}
                                 className="text-button free-now-button"
+                                disabled={mutationLoading}
                               >
                                 End
                               </button>
@@ -1099,30 +1288,70 @@ function App() {
             if (event.target === event.currentTarget) setDialog(null);
           }}
         >
-          <section
+          <form
             className="dialog profile-dialog"
+            onSubmit={saveProfile}
             role="dialog"
             aria-modal="true"
             aria-labelledby="profile-title"
           >
             <button
+              type="button"
               className="dialog-close"
               onClick={() => setDialog(null)}
               aria-label="Close"
             >
               <Icon name="close" />
             </button>
-            <span className="large-avatar">S</span>
+            <span className="large-avatar">{firstName[0]?.toUpperCase()}</span>
             <p className="eyebrow">Your account</p>
-            <h2 id="profile-title">Sanyam Jain</h2>
+            <h2 id="profile-title">{auth.profile.display_name}</h2>
             <p className="profile-placeholder">
-              Your profile settings will live here. For now, you're signed in as
-              a practice-room member.
+              Your display name is public to residents. Your Supabase account ID
+              and email stay private.
             </p>
-            <button className="dialog-primary" onClick={() => setDialog(null)}>
-              Sounds good
+            <label className="field-label profile-field" htmlFor="profile-name">
+              Display name
+            </label>
+            <input
+              id="profile-name"
+              maxLength={40}
+              value={profileName}
+              onChange={(event) => setProfileName(event.target.value)}
+              required
+            />
+            <label className="field-label profile-field" htmlFor="profile-email">
+              Recovery email <span className="optional-label">Optional</span>
+            </label>
+            <input
+              id="profile-email"
+              type="email"
+              autoComplete="email"
+              value={recoveryEmail}
+              onChange={(event) => setRecoveryEmail(event.target.value)}
+              placeholder="you@example.com"
+            />
+            <p className="profile-placeholder">
+              {auth.session.user.email_confirmed_at
+                ? `Verified recovery email: ${auth.session.user.email}`
+                : auth.session.user.new_email
+                  ? `Waiting for verification at ${auth.session.user.new_email}.`
+                  : "Verify this email to recover the same account if you change phones or clear browser data."}
+            </p>
+            {profileError && (
+              <p className="form-error" role="alert">{profileError}</p>
+            )}
+            {profileMessage && (
+              <p className="auth-success" role="status">{profileMessage}</p>
+            )}
+            <button
+              className="dialog-primary"
+              type="submit"
+              disabled={profileBusy}
+            >
+              {profileBusy ? "Saving…" : "Save profile"}
             </button>
-          </section>
+          </form>
         </div>
       )}
 
@@ -1244,16 +1473,25 @@ function App() {
               rows={3}
             />
             <p className="form-hint">
-              <Icon name="clock" size={15} /> Any time, no fixed slots · up to 3
-              weeks ahead.
+              <Icon name="clock" size={15} /> Any time · up to 4 hours ·
+              overnight allowed · book up to 3 weeks ahead.
             </p>
             {notice && (
               <p className="form-error" role="alert">
                 {notice}
               </p>
             )}
-            <button className="dialog-primary" type="submit">
-              {dialog.id ? "Save changes" : "Confirm booking"} <span>→</span>
+            <button
+              className="dialog-primary"
+              type="submit"
+              disabled={mutationLoading}
+            >
+              {mutationLoading
+                ? "Saving…"
+                : dialog.id
+                  ? "Save changes"
+                  : "Confirm booking"}{" "}
+              <span>→</span>
             </button>
           </form>
         </div>
