@@ -8,6 +8,7 @@ export function useSupabaseAuth() {
   const [profileLoading, setProfileLoading] = useState(false);
   const [authError, setAuthError] = useState("");
   const [profileError, setProfileError] = useState("");
+  const [recoveryMode, setRecoveryMode] = useState(false);
 
   const loadProfile = useCallback(async (userId) => {
     setProfileLoading(true);
@@ -33,11 +34,12 @@ export function useSupabaseAuth() {
     let active = true;
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (!active) return;
       setSession(nextSession);
       setProfileLoading(Boolean(nextSession?.user.id));
       setAuthError("");
+      setRecoveryMode(event === "PASSWORD_RECOVERY");
       if (!nextSession) {
         setProfile(null);
         setProfileError("");
@@ -90,24 +92,67 @@ export function useSupabaseAuth() {
     };
   }, [session]);
 
-  async function startAnonymousSession() {
-    const { data, error } = await supabase.auth.signInAnonymously();
-    if (error) {
-      return error;
-    }
-    setSession(data.session);
-    return null;
-  }
-
-  async function requestRecoveryLink(email) {
-    const { error } = await supabase.auth.signInWithOtp({
+  async function createAccount({ email, password, displayName }) {
+    const { data, error } = await supabase.auth.signUp({
       email: email.trim(),
+      password,
       options: {
-        shouldCreateUser: false,
+        data: { display_name: displayName.trim() },
         emailRedirectTo: window.location.origin,
       },
     });
+    if (error) return { error, needsEmailConfirmation: false };
+    if (data.session) setSession(data.session);
+    return {
+      error: null,
+      needsEmailConfirmation: !data.session,
+    };
+  }
+
+  async function signInWithPassword(email, password) {
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: email.trim(),
+      password,
+    });
+    if (!error) setSession(data.session);
+    return { error };
+  }
+
+  async function requestPasswordReset(email) {
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo: window.location.origin,
+    });
     return error;
+  }
+
+  async function updatePassword(password) {
+    const { error } = await supabase.auth.updateUser({ password });
+    if (!error) setRecoveryMode(false);
+    return { error };
+  }
+
+  async function signOut() {
+    const { error } = await supabase.auth.signOut();
+    return { error };
+  }
+
+  async function convertAnonymousAccount(email, password) {
+    if (!session?.user.is_anonymous) {
+      return {
+        error: new Error("This session is already linked to an email account."),
+      };
+    }
+
+    const { data, error } = await supabase.auth.updateUser(
+      { email: email.trim(), password },
+      { emailRedirectTo: window.location.origin },
+    );
+    if (!error && data.user) {
+      setSession((current) =>
+        current ? { ...current, user: data.user } : current,
+      );
+    }
+    return { error };
   }
 
   async function saveDisplayName(displayName) {
@@ -147,14 +192,6 @@ export function useSupabaseAuth() {
     return { error };
   }
 
-  async function linkRecoveryEmail(email) {
-    const { error } = await supabase.auth.updateUser(
-      { email: email.trim() },
-      { emailRedirectTo: window.location.origin },
-    );
-    return { error };
-  }
-
   async function retryProfileLoad() {
     if (session?.user.id) await loadProfile(session.user.id);
   }
@@ -166,10 +203,14 @@ export function useSupabaseAuth() {
     profileLoading,
     authError,
     profileError,
-    startAnonymousSession,
-    requestRecoveryLink,
+    recoveryMode,
+    createAccount,
+    signInWithPassword,
+    requestPasswordReset,
+    updatePassword,
+    signOut,
+    convertAnonymousAccount,
     saveDisplayName,
-    linkRecoveryEmail,
     retryProfileLoad,
   };
 }

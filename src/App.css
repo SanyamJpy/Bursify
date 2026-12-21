@@ -1346,6 +1346,18 @@
   text-align: left;
 }
 
+.profile-security-copy {
+  align-self: stretch;
+  margin-top: 20px;
+  text-align: left;
+}
+
+.profile-signout {
+  margin-top: 12px;
+  color: #8d3932;
+  font-size: 12px;
+}
+
 .prototype-data-warning {
   margin: 0 0 18px;
   padding: 10px 12px;
@@ -1449,6 +1461,16 @@
   margin: 14px auto 0;
   color: #527657;
   font-size: 12px;
+}
+
+.auth-links {
+  display: grid;
+  gap: 5px;
+  margin-top: 12px;
+}
+
+.auth-links .text-button {
+  margin: 0 auto;
 }
 
 .auth-card .auth-footnote {

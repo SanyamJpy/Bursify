@@ -163,7 +163,7 @@ function DataStatus({ title, message, onRetry }) {
     <main className="auth-page">
       <section className="auth-card" role="status">
         <span className="auth-brand-mark">B</span>
-        <p className="eyebrow">Bursify · Practice rooms</p>
+        <p className="eyebrow">BursiFrei · Practice rooms</p>
         <h1>{title}</h1>
         <p className="auth-message">{message}</p>
         {onRetry && (
@@ -212,7 +212,9 @@ function App() {
   const [dialog, setDialog] = useState(null);
   const [notice, setNotice] = useState("");
   const [profileName, setProfileName] = useState("");
-  const [recoveryEmail, setRecoveryEmail] = useState("");
+  const [accountEmail, setAccountEmail] = useState("");
+  const [accountPassword, setAccountPassword] = useState("");
+  const [confirmAccountPassword, setConfirmAccountPassword] = useState("");
   const [profileMessage, setProfileMessage] = useState("");
   const [profileError, setProfileError] = useState("");
   const [profileBusy, setProfileBusy] = useState(false);
@@ -280,7 +282,9 @@ function App() {
       } catch (error) {
         if (!active) return;
         setDataError(
-          error instanceof Error ? error.message : "Couldn't load booking data.",
+          error instanceof Error
+            ? error.message
+            : "Couldn't load booking data.",
         );
       } finally {
         if (active) setDataLoading(false);
@@ -313,17 +317,19 @@ function App() {
 
   useEffect(() => {
     if (!fullDayOpen || !fullDayGridRef.current) return;
-    const now = Temporal.Instant.fromEpochMilliseconds(currentTime)
-      .toZonedDateTimeISO(BERLIN_TIME_ZONE);
+    const now =
+      Temporal.Instant.fromEpochMilliseconds(currentTime).toZonedDateTimeISO(
+        BERLIN_TIME_ZONE,
+      );
     const scrollToNow =
       selectedDate === now.toPlainDate().toString()
-        ? ((now.hour * 60 + now.minute) / 60) * fullDayHourHeight -
-          160
+        ? ((now.hour * 60 + now.minute) / 60) * fullDayHourHeight - 160
         : 0;
     fullDayGridRef.current.scrollTop = Math.max(0, scrollToNow);
   }, [fullDayOpen, selectedDate, currentTime]);
 
   if (
+    auth.recoveryMode ||
     auth.authLoading ||
     (auth.session && auth.profileLoading) ||
     !auth.session ||
@@ -335,7 +341,10 @@ function App() {
   }
   if (dataLoading) {
     return (
-      <DataStatus title="Loading shared schedule" message="Connecting to your development database…" />
+      <DataStatus
+        title="Loading shared schedule"
+        message="Connecting to your development database…"
+      />
     );
   }
   if (dataError) {
@@ -349,7 +358,10 @@ function App() {
   }
   if (dataUserId !== auth.session.user.id) {
     return (
-      <DataStatus title="Loading shared schedule" message="Switching to your account…" />
+      <DataStatus
+        title="Loading shared schedule"
+        message="Switching to your account…"
+      />
     );
   }
   if (!rooms.length) {
@@ -432,7 +444,9 @@ function App() {
     setDialog({
       id: booking?.id ?? null,
       roomId: booking?.roomId ?? selectedRoom,
-      date: booking?.date ?? (useNextHour ? nextStart.toPlainDate().toString() : requestedDate),
+      date:
+        booking?.date ??
+        (useNextHour ? nextStart.toPlainDate().toString() : requestedDate),
       start: booking?.start ?? (useNextHour ? defaultStart : "09:00"),
       end: booking?.end ?? (useNextHour ? defaultEnd : "10:00"),
       note: booking?.note ?? "",
@@ -447,34 +461,76 @@ function App() {
     setProfileError("");
     setProfileMessage("");
 
-    const { error: nameError } = await auth.saveDisplayName(profileName);
-    if (nameError) {
-      setProfileError(nameError.message);
-      setProfileBusy(false);
-      return;
-    }
-
-    const existingEmail = auth.session.user.email;
-    const isVerified = Boolean(auth.session.user.email_confirmed_at);
-    if (
-      recoveryEmail.trim() &&
-      (!isVerified || recoveryEmail.trim() !== existingEmail)
-    ) {
-      const { error: emailError } = await auth.linkRecoveryEmail(recoveryEmail);
-      if (emailError) {
-        setProfileError(
-          `Your display name was saved, but the recovery email could not be linked: ${emailError.message}`,
-        );
+    const shouldSecureAccount =
+      auth.session.user.is_anonymous &&
+      (accountEmail || accountPassword || confirmAccountPassword);
+    if (shouldSecureAccount) {
+      if (!accountEmail.trim()) {
+        setProfileError("Enter the email address for this account.");
         setProfileBusy(false);
         return;
       }
-      setProfileMessage(
-        "Check your email and complete verification before relying on account recovery.",
-      );
-    } else {
-      setProfileMessage("Profile saved.");
+      if (accountPassword.length < 8) {
+        setProfileError("Use a password with at least 8 characters.");
+        setProfileBusy(false);
+        return;
+      }
+      if (accountPassword !== confirmAccountPassword) {
+        setProfileError("The passwords don't match.");
+        setProfileBusy(false);
+        return;
+      }
     }
-    setProfileBusy(false);
+
+    try {
+      const { error: nameError } = await auth.saveDisplayName(profileName);
+      if (nameError) {
+        setProfileError(nameError.message);
+        return;
+      }
+
+      if (shouldSecureAccount) {
+        const { error: accountError } = await auth.convertAnonymousAccount(
+          accountEmail,
+          accountPassword,
+        );
+        if (accountError) {
+          setProfileError(
+            `Your display name was saved, but account setup failed: ${accountError.message}`,
+          );
+          return;
+        }
+        setProfileMessage(
+          "Your existing account and bookings are now linked to these credentials. Check your email to verify the address.",
+        );
+      } else {
+        setProfileMessage("Profile saved.");
+      }
+      setAccountPassword("");
+      setConfirmAccountPassword("");
+    } catch (error) {
+      setProfileError(
+        error instanceof Error ? error.message : "Couldn't save your profile.",
+      );
+    } finally {
+      setProfileBusy(false);
+    }
+  }
+
+  async function signOutAccount() {
+    setProfileBusy(true);
+    setProfileError("");
+    try {
+      const { error } = await auth.signOut();
+      if (error) setProfileError(error.message);
+      else setDialog(null);
+    } catch (error) {
+      setProfileError(
+        error instanceof Error ? error.message : "Couldn't sign out.",
+      );
+    } finally {
+      setProfileBusy(false);
+    }
   }
 
   function setBookingStartToNow() {
@@ -529,7 +585,9 @@ function App() {
         );
         return;
       }
-      setNotice(error instanceof Error ? error.message : "Invalid booking time.");
+      setNotice(
+        error instanceof Error ? error.message : "Invalid booking time.",
+      );
       return;
     }
 
@@ -541,7 +599,10 @@ function App() {
     const durationMilliseconds =
       Number(endInstant.epochMilliseconds) -
       Number(startInstant.epochMilliseconds);
-    if (durationMilliseconds <= 0 || durationMilliseconds > 4 * 60 * 60 * 1000) {
+    if (
+      durationMilliseconds <= 0 ||
+      durationMilliseconds > 4 * 60 * 60 * 1000
+    ) {
       setNotice("Bookings must last no more than four hours.");
       return;
     }
@@ -698,9 +759,12 @@ function App() {
       );
     const ongoing = roomBookings.find(
       (booking) =>
-        Temporal.Instant.compare(Temporal.Instant.from(booking.startsAt), now) <=
-          0 &&
-        Temporal.Instant.compare(Temporal.Instant.from(booking.endsAt), now) > 0,
+        Temporal.Instant.compare(
+          Temporal.Instant.from(booking.startsAt),
+          now,
+        ) <= 0 &&
+        Temporal.Instant.compare(Temporal.Instant.from(booking.endsAt), now) >
+          0,
     );
     if (ongoing) return null;
     const next = roomBookings.find(
@@ -721,8 +785,10 @@ function App() {
   }
 
   const selectedRoomInfo = rooms.find((room) => room.id === selectedRoom);
-  const currentBerlin = Temporal.Instant.fromEpochMilliseconds(currentTime)
-    .toZonedDateTimeISO(BERLIN_TIME_ZONE);
+  const currentBerlin =
+    Temporal.Instant.fromEpochMilliseconds(currentTime).toZonedDateTimeISO(
+      BERLIN_TIME_ZONE,
+    );
 
   return (
     <div className="app-shell">
@@ -737,7 +803,7 @@ function App() {
             <span className="brand-mark">B</span>
             <span>
               <span className="brand-name">
-                Bursify<span className="brand-period">.</span>
+                BursiFrei<span className="brand-period">.</span>
               </span>
               <small className="brand-tagline">Book &amp; practice</small>
             </span>
@@ -746,24 +812,29 @@ function App() {
             className="profile-button"
             onClick={() => {
               setProfileName(auth.profile.display_name);
-              setRecoveryEmail(
+              setAccountEmail(
                 auth.session.user.new_email || auth.session.user.email || "",
               );
+              setAccountPassword("");
+              setConfirmAccountPassword("");
               setProfileMessage("");
               setProfileError("");
               setDialog({ profile: true });
             }}
             aria-label="Open profile"
           >
-            <span className="profile-avatar">{firstName[0]?.toUpperCase()}</span>
+            <span className="profile-avatar">
+              {firstName[0]?.toUpperCase()}
+            </span>
             <span className="profile-name">{firstName}</span>
             <Icon name="chevron" size={16} />
           </button>
         </header>
 
         <p className="prototype-data-warning" role="note">
-          Shared schedule data is connected. Changes are saved to the
-          development database and refreshed after each action.
+          {auth.session.user.is_anonymous
+            ? "This is an older anonymous account. Add an email and password in Profile to sign in on other devices without losing these bookings."
+            : "Shared schedule data is connected. Changes are saved to the development database and refreshed after each action."}
         </p>
         {actionError && (
           <p className="booking-action-error" role="alert">
@@ -998,9 +1069,7 @@ function App() {
                       const startMinutes = startHour * 60 + startMinute;
                       const durationMinutes =
                         endHour * 60 + endMinute - startMinutes;
-                      const title = booking.mine
-                        ? "My practice"
-                        : booking.name;
+                      const title = booking.mine ? "My practice" : booking.name;
 
                       return (
                         <article
@@ -1021,7 +1090,8 @@ function App() {
                         </article>
                       );
                     })}
-                    {selectedDate === currentBerlin.toPlainDate().toString() && (
+                    {selectedDate ===
+                      currentBerlin.toPlainDate().toString() && (
                       <div
                         className="current-time-line"
                         style={{
@@ -1096,7 +1166,8 @@ function App() {
                   <>
                     <span className="empty-icon">
                       <Icon
-                        name={selectedDate > todayKey ? "sun" : "clock"}
+                        // name={selectedDate > todayKey ? "sun" : "clock"}
+                        name={"sun"}
                         size={20}
                       />
                     </span>
@@ -1204,9 +1275,7 @@ function App() {
                             }
                           </strong>
                           <span className="my-booking-day">{dateLabel}</span>
-                          <span>
-                            {formatBookingClockRange(booking)}
-                          </span>
+                          <span>{formatBookingClockRange(booking)}</span>
                         </div>
                         {isBookingDone(booking) ? (
                           <span className="booking-done">Done</span>
@@ -1307,8 +1376,8 @@ function App() {
             <p className="eyebrow">Your account</p>
             <h2 id="profile-title">{auth.profile.display_name}</h2>
             <p className="profile-placeholder">
-              Your display name is public to residents. Your Supabase account ID
-              and email stay private.
+              Your display name is public to residents. Your email stays
+              private.
             </p>
             <label className="field-label profile-field" htmlFor="profile-name">
               Display name
@@ -1320,37 +1389,97 @@ function App() {
               onChange={(event) => setProfileName(event.target.value)}
               required
             />
-            <label className="field-label profile-field" htmlFor="profile-email">
-              Recovery email <span className="optional-label">Optional</span>
-            </label>
-            <input
-              id="profile-email"
-              type="email"
-              autoComplete="email"
-              value={recoveryEmail}
-              onChange={(event) => setRecoveryEmail(event.target.value)}
-              placeholder="you@example.com"
-            />
-            <p className="profile-placeholder">
-              {auth.session.user.email_confirmed_at
-                ? `Verified recovery email: ${auth.session.user.email}`
-                : auth.session.user.new_email
-                  ? `Waiting for verification at ${auth.session.user.new_email}.`
-                  : "Verify this email to recover the same account if you change phones or clear browser data."}
-            </p>
+            {auth.session.user.is_anonymous ? (
+              <>
+                <p className="profile-placeholder profile-security-copy">
+                  Secure this existing account with an email and password. This
+                  keeps its user ID and all its bookings.
+                </p>
+                <label
+                  className="field-label profile-field"
+                  htmlFor="profile-email"
+                >
+                  Email address
+                </label>
+                <input
+                  id="profile-email"
+                  type="email"
+                  autoComplete="email"
+                  value={accountEmail}
+                  onChange={(event) => setAccountEmail(event.target.value)}
+                  placeholder="you@example.com"
+                />
+                <label
+                  className="field-label profile-field"
+                  htmlFor="profile-password"
+                >
+                  Password
+                </label>
+                <input
+                  id="profile-password"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={8}
+                  value={accountPassword}
+                  onChange={(event) => setAccountPassword(event.target.value)}
+                  placeholder="At least 8 characters"
+                />
+                <label
+                  className="field-label profile-field"
+                  htmlFor="profile-confirm-password"
+                >
+                  Confirm password
+                </label>
+                <input
+                  id="profile-confirm-password"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={8}
+                  value={confirmAccountPassword}
+                  onChange={(event) =>
+                    setConfirmAccountPassword(event.target.value)
+                  }
+                  placeholder="Enter your password again"
+                />
+              </>
+            ) : (
+              <p className="profile-placeholder profile-security-copy">
+                Signed in as {auth.session.user.email}. Use “Forgot password?”
+                on the sign-in screen if you need to change your password.
+              </p>
+            )}
             {profileError && (
-              <p className="form-error" role="alert">{profileError}</p>
+              <p className="form-error" role="alert">
+                {profileError}
+              </p>
             )}
             {profileMessage && (
-              <p className="auth-success" role="status">{profileMessage}</p>
+              <p className="auth-success" role="status">
+                {profileMessage}
+              </p>
             )}
             <button
               className="dialog-primary"
               type="submit"
               disabled={profileBusy}
             >
-              {profileBusy ? "Saving…" : "Save profile"}
+              {profileBusy
+                ? "Saving…"
+                : auth.session.user.is_anonymous &&
+                    (accountEmail || accountPassword || confirmAccountPassword)
+                  ? "Save and secure account"
+                  : "Save profile"}
             </button>
+            {!auth.session.user.is_anonymous && (
+              <button
+                className="text-button profile-signout"
+                type="button"
+                onClick={signOutAccount}
+                disabled={profileBusy}
+              >
+                Sign out
+              </button>
+            )}
           </form>
         </div>
       )}
