@@ -13,62 +13,83 @@ import {
 } from "./lib/berlinTime";
 import { supabase } from "./lib/supabase";
 import { useSupabaseAuth } from "./auth/useSupabaseAuth";
+import { LanguagePicker } from "./lib/LanguagePicker";
+import { PasswordInput } from "./lib/PasswordInput";
+import { useLanguage } from "./lib/useLanguage";
 import "./App.css";
 
 const pad = (value) => String(value).padStart(2, "0");
 const dateKey = berlinDateKey;
 const addDays = (date, amount) =>
   berlinDateForDisplay(addBerlinDays(dateKey(date), amount));
-const formatTime = (time) => {
+const localeFor = (language) => (language === "de" ? "de-DE" : "en-US");
+const formatTime = (time, language = "en") => {
   const [hours, minutes] = time.split(":").map(Number);
-  return new Date(Date.UTC(2000, 0, 1, hours, minutes)).toLocaleTimeString([], {
-    hour: "numeric",
-    minute: "2-digit",
-    timeZone: "UTC",
-  });
+  return new Date(Date.UTC(2000, 0, 1, hours, minutes)).toLocaleTimeString(
+    localeFor(language),
+    {
+      hour: language === "de" ? "2-digit" : "numeric",
+      minute: "2-digit",
+      timeZone: "UTC",
+    },
+  );
 };
-const formatDuration = (start, end) => {
+const formatDuration = (start, end, language = "en") => {
   const [startHour, startMinute] = start.split(":").map(Number);
   const [endHour, endMinute] = end.split(":").map(Number);
   const minutes = endHour * 60 + endMinute - startHour * 60 - startMinute;
   const hours = Math.floor(minutes / 60);
   const remainder = minutes % 60;
-  return `${hours ? `${hours}h` : ""}${remainder ? ` ${remainder}m` : ""}`.trim();
+  return language === "de"
+    ? `${hours ? `${hours} Std.` : ""}${remainder ? ` ${remainder} Min.` : ""}`.trim()
+    : `${hours ? `${hours}h` : ""}${remainder ? ` ${remainder}m` : ""}`.trim();
 };
-const formatDay = (date, options) =>
-  date.toLocaleDateString("en-US", { ...options, timeZone: "UTC" });
-const formatBookingClockRange = (booking) =>
-  `${formatTime(booking.start)} – ${formatTime(booking.end)}${
+const formatDay = (date, options, language = "en") =>
+  date.toLocaleDateString(localeFor(language), { ...options, timeZone: "UTC" });
+const formatBookingClockRange = (booking, language = "en") =>
+  `${formatTime(booking.start, language)} – ${formatTime(booking.end, language)}${
     booking.endDate !== booking.date
-      ? ` (+${formatDay(berlinDateForDisplay(booking.endDate), {
-          weekday: "short",
-        })})`
+      ? ` (+${formatDay(
+          berlinDateForDisplay(booking.endDate),
+          {
+            weekday: "short",
+          },
+          language,
+        )})`
       : ""
   }`;
-const formatBookingPeriod = (date, start, end, endDate = date) => {
+const formatBookingPeriod = (date, start, end, endDate = date, language, t) => {
   const dateLabel =
     date === berlinDateKey()
-      ? "Today"
-      : formatDay(berlinDateForDisplay(date), {
-          weekday: "short",
-          month: "short",
-          day: "numeric",
-        });
+      ? t("Today")
+      : formatDay(
+          berlinDateForDisplay(date),
+          {
+            weekday: "short",
+            month: "short",
+            day: "numeric",
+          },
+          language,
+        );
   const endLabel =
     endDate !== date
-      ? ` (+${formatDay(berlinDateForDisplay(endDate), {
-          weekday: "short",
-          month: "short",
-          day: "numeric",
-        })})`
+      ? ` (+${formatDay(
+          berlinDateForDisplay(endDate),
+          {
+            weekday: "short",
+            month: "short",
+            day: "numeric",
+          },
+          language,
+        )})`
       : "";
-  return `${dateLabel} · ${formatTime(start)} – ${formatTime(end)}${endLabel}`;
+  return `${dateLabel} · ${formatTime(start, language)} – ${formatTime(end, language)}${endLabel}`;
 };
-const formatUpdateAge = (createdAt, currentTime) => {
+const formatUpdateAge = (createdAt, currentTime, language, t) => {
   const minutes = Math.floor((currentTime - createdAt) / 60000);
-  if (minutes < 1) return "Just now";
-  if (minutes < 60) return `${minutes}m ago`;
-  return `${Math.floor(minutes / 60)}h ago`;
+  if (minutes < 1) return t("Just now");
+  if (minutes < 60) return t("{count}m ago", { count: minutes });
+  return t("{count}h ago", { count: Math.floor(minutes / 60) });
 };
 
 const updateRetentionMs = 24 * 60 * 60 * 1000;
@@ -159,16 +180,17 @@ function Icon({ name, size = 20 }) {
 }
 
 function DataStatus({ title, message, onRetry }) {
+  const { t } = useLanguage();
   return (
     <main className="auth-page">
       <section className="auth-card" role="status">
         <span className="auth-brand-mark">B</span>
-        <p className="eyebrow">BursiFrei · Practice rooms</p>
+        <p className="eyebrow">BursiFrei · {t("Practice rooms")}</p>
         <h1>{title}</h1>
         <p className="auth-message">{message}</p>
         {onRetry && (
           <button className="dialog-primary" onClick={onRetry}>
-            Retry
+            {t("Retry")}
           </button>
         )}
       </section>
@@ -178,7 +200,9 @@ function DataStatus({ title, message, onRetry }) {
 
 function App() {
   const auth = useSupabaseAuth();
-  const currentUserName = auth.profile?.display_name || "Resident";
+  const { language, setLanguage, t } = useLanguage();
+  const [languageError, setLanguageError] = useState("");
+  const currentUserName = auth.profile?.display_name || t("Resident");
   const firstName = currentUserName.split(/\s+/)[0];
   const [currentTime, setCurrentTime] = useState(initialClockTime);
   const todayKey = berlinDateKey(currentTime);
@@ -218,6 +242,28 @@ function App() {
   const [profileMessage, setProfileMessage] = useState("");
   const [profileError, setProfileError] = useState("");
   const [profileBusy, setProfileBusy] = useState(false);
+  const time = (value) => formatTime(value, language);
+  const day = (value, options) => formatDay(value, options, language);
+
+  useEffect(() => {
+    if (!auth.session) return;
+    const savedLanguage =
+      auth.session.user.user_metadata?.preferred_language === "de"
+        ? "de"
+        : "en";
+    setLanguage(savedLanguage);
+  }, [auth.session, setLanguage]);
+
+  async function changeLanguage(nextLanguage) {
+    setLanguage(nextLanguage);
+    setLanguageError("");
+    if (!auth.session) return;
+    const { error } = await auth.setPreferredLanguage(nextLanguage);
+    if (error)
+      setLanguageError(
+        t("Language preference could not be saved to your account."),
+      );
+  }
 
   async function refreshData() {
     const hasCurrentData = dataUserId === auth.session?.user.id;
@@ -247,7 +293,9 @@ function App() {
       return true;
     } catch (error) {
       const message =
-        error instanceof Error ? error.message : "Couldn't load booking data.";
+        error instanceof Error
+          ? error.message
+          : t("Couldn't load booking data.");
       if (hasCurrentData) setRefreshError(message);
       else setDataError(message);
       setDataLoading(false);
@@ -284,7 +332,7 @@ function App() {
         setDataError(
           error instanceof Error
             ? error.message
-            : "Couldn't load booking data.",
+            : t("Couldn't load booking data."),
         );
       } finally {
         if (active) setDataLoading(false);
@@ -295,7 +343,7 @@ function App() {
     return () => {
       active = false;
     };
-  }, [auth.session, auth.profile]);
+  }, [auth.session, auth.profile, t]);
 
   function retryDataLoad() {
     setDataError("");
@@ -342,15 +390,15 @@ function App() {
   if (dataLoading) {
     return (
       <DataStatus
-        title="Loading shared schedule"
-        message="Connecting to your development database…"
+        title={t("Loading shared schedule")}
+        message={t("Connecting to your development database…")}
       />
     );
   }
   if (dataError) {
     return (
       <DataStatus
-        title="Couldn't load booking data"
+        title={t("Couldn't load booking data")}
         message={dataError}
         onRetry={retryDataLoad}
       />
@@ -359,16 +407,16 @@ function App() {
   if (dataUserId !== auth.session.user.id) {
     return (
       <DataStatus
-        title="Loading shared schedule"
-        message="Switching to your account…"
+        title={t("Loading shared schedule")}
+        message={t("Switching to your account…")}
       />
     );
   }
   if (!rooms.length) {
     return (
       <DataStatus
-        title="No practice rooms available"
-        message="The development database returned no active rooms."
+        title={t("No practice rooms available")}
+        message={t("The development database returned no active rooms.")}
         onRetry={retryDataLoad}
       />
     );
@@ -422,8 +470,8 @@ function App() {
     (booking) => booking.date > todayKey,
   );
   const bookingGroups = [
-    { title: "Today", bookings: todayBookings },
-    { title: "Upcoming", bookings: upcomingBookings },
+    { title: t("Today"), bookings: todayBookings },
+    { title: t("Upcoming"), bookings: upcomingBookings },
   ].filter((group) => group.bookings.length > 0);
 
   function openBooking(booking = null) {
@@ -466,17 +514,17 @@ function App() {
       (accountEmail || accountPassword || confirmAccountPassword);
     if (shouldSecureAccount) {
       if (!accountEmail.trim()) {
-        setProfileError("Enter the email address for this account.");
+        setProfileError(t("Enter the email address for this account."));
         setProfileBusy(false);
         return;
       }
       if (accountPassword.length < 8) {
-        setProfileError("Use a password with at least 8 characters.");
+        setProfileError(t("Use a password with at least 8 characters."));
         setProfileBusy(false);
         return;
       }
       if (accountPassword !== confirmAccountPassword) {
-        setProfileError("The passwords don't match.");
+        setProfileError(t("The passwords don't match."));
         setProfileBusy(false);
         return;
       }
@@ -501,16 +549,20 @@ function App() {
           return;
         }
         setProfileMessage(
-          "Your existing account and bookings are now linked to these credentials. Check your email to verify the address.",
+          t(
+            "Your existing account and bookings are now linked to these credentials. Check your email to verify the address.",
+          ),
         );
       } else {
-        setProfileMessage("Profile saved.");
+        setProfileMessage(t("Profile saved."));
       }
       setAccountPassword("");
       setConfirmAccountPassword("");
     } catch (error) {
       setProfileError(
-        error instanceof Error ? error.message : "Couldn't save your profile.",
+        error instanceof Error
+          ? error.message
+          : t("Couldn't save your profile."),
       );
     } finally {
       setProfileBusy(false);
@@ -526,7 +578,7 @@ function App() {
       else setDialog(null);
     } catch (error) {
       setProfileError(
-        error instanceof Error ? error.message : "Couldn't sign out.",
+        error instanceof Error ? error.message : t("Couldn't sign out."),
       );
     } finally {
       setProfileBusy(false);
@@ -567,7 +619,7 @@ function App() {
     };
 
     if (next.date > maxBookingDate) {
-      setNotice("Bookings can be made up to three weeks in advance.");
+      setNotice(t("Bookings can be made up to three weeks in advance."));
       return;
     }
 
@@ -581,19 +633,21 @@ function App() {
     } catch (error) {
       if (error instanceof RangeError) {
         setNotice(
-          "That local time is ambiguous or skipped by the daylight-saving clock change. Choose a different time.",
+          t(
+            "That local time is ambiguous or skipped by the daylight-saving clock change. Choose a different time.",
+          ),
         );
         return;
       }
       setNotice(
-        error instanceof Error ? error.message : "Invalid booking time.",
+        error instanceof Error ? error.message : t("Invalid booking time."),
       );
       return;
     }
 
     const now = Temporal.Now.instant();
     if (Temporal.Instant.compare(startInstant, now) <= 0) {
-      setNotice("Choose a time later than now.");
+      setNotice(t("Choose a time later than now."));
       return;
     }
     const durationMilliseconds =
@@ -603,7 +657,7 @@ function App() {
       durationMilliseconds <= 0 ||
       durationMilliseconds > 4 * 60 * 60 * 1000
     ) {
-      setNotice("Bookings must last no more than four hours.");
+      setNotice(t("Bookings must last no more than four hours."));
       return;
     }
 
@@ -622,7 +676,9 @@ function App() {
     );
     if (overlaps) {
       setNotice(
-        "That room is already booked during this time. Try another time or room.",
+        t(
+          "That room is already booked during this time. Try another time or room.",
+        ),
       );
       return;
     }
@@ -651,7 +707,9 @@ function App() {
         setNotice(
           error.code === "23P01" ||
             error.message.includes("bookings_no_overlapping_room_reservations")
-            ? "That room was just booked for this time. Choose another time or room."
+            ? t(
+                "That room was just booked for this time. Choose another time or room.",
+              )
             : error.message,
         );
         return;
@@ -663,7 +721,9 @@ function App() {
       setDialog(null);
     } catch (error) {
       setNotice(
-        error instanceof Error ? error.message : "Couldn't save the booking.",
+        error instanceof Error
+          ? error.message
+          : t("Couldn't save the booking."),
       );
     } finally {
       setMutationLoading(false);
@@ -672,12 +732,15 @@ function App() {
 
   async function cancelBooking(booking) {
     const roomName = rooms.find((room) => room.id === booking.roomId).name;
+    // console.log(rooms);
     const confirmed = window.confirm(
-      `Cancel your ${roomName} booking?\n\n${formatBookingPeriod(
+      `${t("Cancel your {roomName} booking?", { roomName })}\n\n${formatBookingPeriod(
         booking.date,
         booking.start,
         booking.end,
         booking.endDate,
+        language,
+        t,
       )}`,
     );
     if (!confirmed) return;
@@ -695,7 +758,9 @@ function App() {
       await refreshData();
     } catch (error) {
       setActionError(
-        error instanceof Error ? error.message : "Couldn't cancel the booking.",
+        error instanceof Error
+          ? error.message
+          : t("Couldn't cancel the booking."),
       );
     } finally {
       setMutationLoading(false);
@@ -722,7 +787,10 @@ function App() {
   async function freeBookingNow(booking) {
     const roomName = rooms.find((room) => room.id === booking.roomId).name;
     const confirmed = window.confirm(
-      `Free ${roomName} now? This will end your booking early and let others use the room.`,
+      t(
+        "Free {roomName} now? This will end your booking early and let others use the room.",
+        { roomName },
+      ),
     );
     if (!confirmed) return;
 
@@ -740,7 +808,7 @@ function App() {
       setCurrentTime(Date.now());
     } catch (error) {
       setActionError(
-        error instanceof Error ? error.message : "Couldn't free the room.",
+        error instanceof Error ? error.message : t("Couldn't free the room."),
       );
     } finally {
       setMutationLoading(false);
@@ -777,11 +845,11 @@ function App() {
         Number(Temporal.Instant.from(next.startsAt).epochMilliseconds) -
         Number(now.epochMilliseconds);
       if (waitMilliseconds < 10 * 60 * 1000) return null;
-      if (next.date !== todayKey) return "Free for the rest of today";
+      if (next.date !== todayKey) return t("Free for the rest of today");
     }
     return next
-      ? `Free until ${formatTime(next.start)}`
-      : "Free for the rest of today";
+      ? t("Free until {time}", { time: time(next.start) })
+      : t("Free for the rest of today");
   }
 
   const selectedRoomInfo = rooms.find((room) => room.id === selectedRoom);
@@ -798,7 +866,7 @@ function App() {
             className="brand"
             href="#rooms"
             onClick={() => setActiveTab("rooms")}
-            aria-label="Roomly home"
+            aria-label={t("BursiFrei home")}
           >
             <span className="brand-mark">B</span>
             <span>
@@ -808,33 +876,49 @@ function App() {
               <small className="brand-tagline">Book &amp; practice</small>
             </span>
           </a>
-          <button
-            className="profile-button"
-            onClick={() => {
-              setProfileName(auth.profile.display_name);
-              setAccountEmail(
-                auth.session.user.new_email || auth.session.user.email || "",
-              );
-              setAccountPassword("");
-              setConfirmAccountPassword("");
-              setProfileMessage("");
-              setProfileError("");
-              setDialog({ profile: true });
-            }}
-            aria-label="Open profile"
-          >
-            <span className="profile-avatar">
-              {firstName[0]?.toUpperCase()}
-            </span>
-            <span className="profile-name">{firstName}</span>
-            <Icon name="chevron" size={16} />
-          </button>
+          <div className="topbar-actions">
+            <LanguagePicker
+              language={language}
+              onChange={changeLanguage}
+              t={t}
+            />
+            <button
+              className="profile-button"
+              onClick={() => {
+                setProfileName(auth.profile.display_name);
+                setAccountEmail(
+                  auth.session.user.new_email || auth.session.user.email || "",
+                );
+                setAccountPassword("");
+                setConfirmAccountPassword("");
+                setProfileMessage("");
+                setProfileError("");
+                setDialog({ profile: true });
+              }}
+              aria-label={t("Open profile")}
+            >
+              <span className="profile-avatar">
+                {firstName[0]?.toUpperCase()}
+              </span>
+              <span className="profile-name">{firstName}</span>
+              <Icon name="chevron" size={16} />
+            </button>
+          </div>
         </header>
 
+        {languageError && (
+          <p className="booking-action-error" role="alert">
+            {languageError}
+          </p>
+        )}
         <p className="prototype-data-warning" role="note">
           {auth.session.user.is_anonymous
-            ? "This is an older anonymous account. Add an email and password in Profile to sign in on other devices without losing these bookings."
-            : "Shared schedule data is connected. Changes are saved to the development database and refreshed after each action."}
+            ? t(
+                "This is an older anonymous account. Add an email and password in Profile to sign in on other devices without losing these bookings.",
+              )
+            : t(
+                "Shared schedule data is connected. Changes are saved to the development database and refreshed after each action.",
+              )}
         </p>
         {actionError && (
           <p className="booking-action-error" role="alert">
@@ -849,7 +933,7 @@ function App() {
         >
           <div>
             <p className="eyebrow">
-              {formatDay(today, {
+              {day(today, {
                 weekday: "long",
                 month: "long",
                 day: "numeric",
@@ -863,12 +947,12 @@ function App() {
           className={
             activeTab === "bookings" ? "rooms-content-hidden" : "day-section"
           }
-          aria-label="Choose a day"
+          aria-label={t("Choose a day")}
         >
           <div className="section-heading">
-            <h2>This week</h2>
+            <h2>{t("This week")}</h2>
             <span className="month-label">
-              {formatDay(currentDate, { month: "long", year: "numeric" })}
+              {day(currentDate, { month: "long", year: "numeric" })}
             </span>
           </div>
           <div className="day-picker">
@@ -885,7 +969,7 @@ function App() {
                   }}
                   aria-pressed={selected}
                 >
-                  <span>{formatDay(date, { weekday: "short" })}</span>
+                  <span>{day(date, { weekday: "short" })}</span>
                   <strong>{Number(key.slice(-2))}</strong>
                   {key === todayKey && <i />}
                 </button>
@@ -903,8 +987,8 @@ function App() {
         >
           <div className="section-heading">
             <div>
-              <p className="eyebrow">A spot is waiting</p>
-              <h2>Free right now</h2>
+              <p className="eyebrow">{t("A spot is waiting")}</p>
+              <h2>{t("Free right now")}</h2>
             </div>
             <div className="availability-actions">
               <span className="live-indicator">
@@ -915,26 +999,31 @@ function App() {
                 className="refresh-button"
                 onClick={refreshData}
                 disabled={refreshing}
-                aria-label="Refresh shared schedule and availability"
+                aria-label={t("Refresh shared schedule and availability")}
               >
                 <Icon name="refresh" size={14} />
-                {refreshing ? "Refreshing…" : "Refresh"}
+                {refreshing ? t("Refreshing…") : t("Refresh")}
               </button>
               {lastRefreshed && (
                 <span className="refresh-time">
-                  Updated{" "}
-                  {new Date(lastRefreshed).toLocaleTimeString("en-GB", {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                    timeZone: BERLIN_TIME_ZONE,
-                  })}
+                  {t("Updated")}{" "}
+                  {new Date(lastRefreshed).toLocaleTimeString(
+                    localeFor(language),
+                    {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      timeZone: BERLIN_TIME_ZONE,
+                    },
+                  )}
                 </span>
               )}
             </div>
           </div>
           {refreshError && (
             <p className="refresh-error" role="alert">
-              Couldn't refresh the schedule: {refreshError}
+              {t("Couldn't refresh the schedule: {error}", {
+                error: refreshError,
+              })}
             </p>
           )}
           <div className="availability-list">
@@ -968,7 +1057,7 @@ function App() {
             })}
             {!rooms.some((room) => getRoomAvailability(room.id)) && (
               <p className="empty-note">
-                All rooms are booked right now. Check back soon.
+                {t("All rooms are booked right now. Check back soon.")}
               </p>
             )}
           </div>
@@ -986,22 +1075,22 @@ function App() {
             <div>
               <p className="eyebrow">
                 {selectedDate === todayKey
-                  ? "Here's the plan"
-                  : formatDay(currentDate, {
+                  ? t("Here's the plan")
+                  : day(currentDate, {
                       weekday: "long",
                       month: "short",
                       day: "numeric",
                     })}
               </p>
-              <h2>Room schedule</h2>
+              <h2>{t("Room schedule")}</h2>
             </div>
             {!isSelectedDatePast && (
               <button className="book-button" onClick={() => openBooking()}>
-                <Icon name="plus" size={17} /> Book time
+                <Icon name="plus" size={17} /> {t("Book time")}
               </button>
             )}
           </div>
-          <div className="room-tabs" aria-label="Choose a room">
+          <div className="room-tabs" aria-label={t("Choose a room")}>
             {rooms.map((room) => (
               <button
                 key={room.id}
@@ -1025,16 +1114,16 @@ function App() {
                   onClick={() => setFullDayOpen((open) => !open)}
                   aria-expanded={fullDayOpen}
                 >
-                  {fullDayOpen ? "Compact" : "Show full schedule"}
+                  {fullDayOpen ? t("Compact") : t("Show full schedule")}
                 </button>
                 <label className="schedule-date date-picker-button">
                   <Icon name="calendar" size={15} />
                   <span>
-                    {formatDay(currentDate, { month: "short", day: "numeric" })}
+                    {day(currentDate, { month: "short", day: "numeric" })}
                   </span>
                   <input
                     type="date"
-                    aria-label="Choose schedule date"
+                    aria-label={t("Choose schedule date")}
                     min={todayKey}
                     max={maxBookingDate}
                     value={selectedDate}
@@ -1049,13 +1138,13 @@ function App() {
             {fullDayOpen ? (
               <div
                 className="full-day-grid"
-                aria-label="Full day room schedule"
+                aria-label={t("Full day room schedule")}
                 ref={fullDayGridRef}
               >
                 <div className="full-day-inner">
                   <div className="full-day-labels">
                     {scheduleHours.map((hour) => (
-                      <time key={hour}>{formatTime(`${pad(hour)}:00`)}</time>
+                      <time key={hour}>{time(`${pad(hour)}:00`)}</time>
                     ))}
                   </div>
                   <div className="full-day-track">
@@ -1069,13 +1158,15 @@ function App() {
                       const startMinutes = startHour * 60 + startMinute;
                       const durationMinutes =
                         endHour * 60 + endMinute - startMinutes;
-                      const title = booking.mine ? "My practice" : booking.name;
+                      const title = booking.mine
+                        ? t("My practice")
+                        : booking.name;
 
                       return (
                         <article
                           className={`full-day-booking${booking.mine ? " is-mine" : ""}`}
                           key={booking.id}
-                          title={`${title}: ${formatTime(booking.start)} – ${formatTime(booking.end)}${booking.note ? ` · ${booking.note}` : ""}`}
+                          title={`${title}: ${time(booking.start)} – ${time(booking.end)}${booking.note ? ` · ${booking.note}` : ""}`}
                           style={{
                             top: `${(startMinutes / 60) * fullDayHourHeight}px`,
                             height: `${(durationMinutes / 60) * fullDayHourHeight}px`,
@@ -1083,8 +1174,7 @@ function App() {
                         >
                           <strong>{title}</strong>
                           <span>
-                            {formatTime(booking.start)} –{" "}
-                            {formatTime(booking.end)}
+                            {time(booking.start)} – {time(booking.end)}
                           </span>
                           {booking.note && <small>{booking.note}</small>}
                         </article>
@@ -1101,12 +1191,14 @@ function App() {
                             fullDayHourHeight
                           }px`,
                         }}
-                        aria-label={`Current time: ${formatTime(
-                          `${pad(currentBerlin.hour)}:${pad(currentBerlin.minute)}`,
-                        )}`}
+                        aria-label={t("Current time: {time}", {
+                          time: time(
+                            `${pad(currentBerlin.hour)}:${pad(currentBerlin.minute)}`,
+                          ),
+                        })}
                       >
                         <span>
-                          {formatTime(
+                          {time(
                             `${pad(currentBerlin.hour)}:${pad(currentBerlin.minute)}`,
                           )}
                         </span>
@@ -1125,29 +1217,29 @@ function App() {
                     key={booking.id}
                   >
                     <div className="time-label">
-                      <strong>{formatTime(booking.start)}</strong>
-                      <span>{formatTime(booking.end)}</span>
+                      <strong>{time(booking.start)}</strong>
+                      <span>{time(booking.end)}</span>
                     </div>
                     <div className="timeline-track">
                       <i />
                     </div>
                     <div className="booking-detail">
                       <strong>
-                        {booking.mine ? "My practice" : booking.name}
+                        {booking.mine ? t("My practice") : booking.name}
                       </strong>
                       {booking.note && (
                         <small className="booking-note">{booking.note}</small>
                       )}
                       <span>
                         <Icon name="clock" size={13} />{" "}
-                        {formatBookingClockRange(booking)}
+                        {formatBookingClockRange(booking, language)}
                       </span>
                     </div>
                     {isBookingDone(booking) ? (
-                      <span className="booking-done">Done</span>
+                      <span className="booking-done">{t("Done")}</span>
                     ) : (
                       <span className="booking-duration">
-                        {formatDuration(booking.start, booking.end)}
+                        {formatDuration(booking.start, booking.end, language)}
                       </span>
                     )}
                   </div>
@@ -1160,7 +1252,7 @@ function App() {
                     <span className="empty-icon sleepy-icon" aria-hidden="true">
                       😴
                     </span>
-                    <strong>No bookings on this day</strong>
+                    <strong>{t("No bookings on this day")}</strong>
                   </>
                 ) : (
                   <>
@@ -1171,12 +1263,12 @@ function App() {
                         size={20}
                       />
                     </span>
-                    <strong>A clear day ahead</strong>
+                    <strong>{t("A clear day ahead")}</strong>
                     <span>
-                      No bookings yet. Make this room yours for a while.
+                      {t("No bookings yet. Make this room yours for a while.")}
                     </span>
                     <button onClick={() => openBooking()}>
-                      Book this room
+                      {t("Book this room")}
                     </button>
                   </>
                 )}
@@ -1197,8 +1289,8 @@ function App() {
               <Icon name="calendar" size={18} />
             </span>
             <span className="updates-copy">
-              <strong>Booking updates</strong>
-              <small>Changes from the last 24 hours</small>
+              <strong>{t("Booking updates")}</strong>
+              <small>{t("Changes from the last 24 hours")}</small>
             </span>
             <span className="updates-count">{recentUpdates.length}</span>
             <Icon name="chevron" size={18} />
@@ -1211,7 +1303,7 @@ function App() {
                     <span className="update-dot" />
                     <div className="update-content">
                       <strong>
-                        {update.action} · {update.roomName}
+                        {t(update.action)} · {update.roomName}
                       </strong>
                       <span className="update-booking-period">
                         {formatBookingPeriod(
@@ -1219,18 +1311,25 @@ function App() {
                           update.bookingStart,
                           update.bookingEnd,
                           update.bookingEndDate,
+                          language,
+                          t,
                         )}
                       </span>
                       <span>{update.person}</span>
                       <time dateTime={new Date(update.createdAt).toISOString()}>
-                        {formatUpdateAge(update.createdAt, currentTime)}
+                        {formatUpdateAge(
+                          update.createdAt,
+                          currentTime,
+                          language,
+                          t,
+                        )}
                       </time>
                     </div>
                   </div>
                 ))
               ) : (
                 <p className="updates-empty">
-                  No updates in the last 24 hours.
+                  {t("No updates in the last 24 hours.")}
                 </p>
               )}
             </div>
@@ -1241,12 +1340,12 @@ function App() {
           <section className="my-bookings-section">
             <div className="section-heading">
               <div>
-                <p className="eyebrow">Your practice time</p>
-                <h2>My bookings</h2>
+                <p className="eyebrow">{t("Your practice time")}</p>
+                <h2>{t("My bookings")}</h2>
               </div>
               <span className="booking-count">
                 {myBookings.length}{" "}
-                {myBookings.length === 1 ? "booking" : "bookings"}
+                {t(myBookings.length === 1 ? "booking" : "bookings")}
               </span>
             </div>
             {myBookings.length ? (
@@ -1256,10 +1355,10 @@ function App() {
                   {group.bookings.map((booking) => {
                     const dateLabel =
                       booking.date === todayKey
-                        ? "Today"
+                        ? t("Today")
                         : booking.date === dateKey(addDays(today, 1))
-                          ? "Tomorrow"
-                          : formatDay(berlinDateForDisplay(booking.date), {
+                          ? t("Tomorrow")
+                          : day(berlinDateForDisplay(booking.date), {
                               weekday: "short",
                               month: "short",
                               day: "numeric",
@@ -1275,10 +1374,12 @@ function App() {
                             }
                           </strong>
                           <span className="my-booking-day">{dateLabel}</span>
-                          <span>{formatBookingClockRange(booking)}</span>
+                          <span>
+                            {formatBookingClockRange(booking, language)}
+                          </span>
                         </div>
                         {isBookingDone(booking) ? (
-                          <span className="booking-done">Done</span>
+                          <span className="booking-done">{t("Done")}</span>
                         ) : (
                           <>
                             <button
@@ -1286,14 +1387,14 @@ function App() {
                               className="text-button"
                               disabled={mutationLoading}
                             >
-                              Edit
+                              {t("Edit")}
                             </button>
                             <button
                               onClick={() => cancelBooking(booking)}
                               className="text-button cancel-button"
                               disabled={mutationLoading}
                             >
-                              Cancel
+                              {t("Cancel")}
                             </button>
                             {isBookingInProgress(booking) && (
                               <button
@@ -1301,7 +1402,7 @@ function App() {
                                 className="text-button free-now-button"
                                 disabled={mutationLoading}
                               >
-                                End
+                                {t("End")}
                               </button>
                             )}
                           </>
@@ -1313,26 +1414,28 @@ function App() {
               ))
             ) : (
               <div className="no-bookings">
-                <span>No upcoming bookings yet.</span>
-                <button onClick={() => openBooking()}>Book a room</button>
+                <span>{t("No upcoming bookings yet.")}</span>
+                <button onClick={() => openBooking()}>
+                  {t("Book a room")}
+                </button>
               </div>
             )}
           </section>
         )}
       </main>
 
-      <nav className="bottom-nav" aria-label="Main navigation">
+      <nav className="bottom-nav" aria-label={t("Main navigation")}>
         <button
           className={activeTab === "rooms" ? "nav-active" : ""}
           onClick={() => setActiveTab("rooms")}
         >
           <Icon name="home" size={20} />
-          <span>Rooms</span>
+          <span>{t("Rooms")}</span>
         </button>
         <button
           className="nav-book"
           onClick={() => openBooking()}
-          aria-label="Book time"
+          aria-label={t("Book time")}
         >
           <span>
             <Icon name="plus" size={23} />
@@ -1346,7 +1449,7 @@ function App() {
           }}
         >
           <Icon name="list" size={20} />
-          <span>My bookings</span>
+          <span>{t("My bookings")}</span>
         </button>
       </nav>
 
@@ -1368,19 +1471,20 @@ function App() {
               type="button"
               className="dialog-close"
               onClick={() => setDialog(null)}
-              aria-label="Close"
+              aria-label={t("Close")}
             >
               <Icon name="close" />
             </button>
             <span className="large-avatar">{firstName[0]?.toUpperCase()}</span>
-            <p className="eyebrow">Your account</p>
+            <p className="eyebrow">{t("Your account")}</p>
             <h2 id="profile-title">{auth.profile.display_name}</h2>
             <p className="profile-placeholder">
-              Your display name is public to residents. Your email stays
-              private.
+              {t(
+                "Your display name is public to residents. Your email stays private.",
+              )}
             </p>
             <label className="field-label profile-field" htmlFor="profile-name">
-              Display name
+              {t("Display name")}
             </label>
             <input
               id="profile-name"
@@ -1392,14 +1496,15 @@ function App() {
             {auth.session.user.is_anonymous ? (
               <>
                 <p className="profile-placeholder profile-security-copy">
-                  Secure this existing account with an email and password. This
-                  keeps its user ID and all its bookings.
+                  {t(
+                    "Secure this existing account with an email and password. This keeps its user ID and all its bookings.",
+                  )}
                 </p>
                 <label
                   className="field-label profile-field"
                   htmlFor="profile-email"
                 >
-                  Email address
+                  {t("Email address")}
                 </label>
                 <input
                   id="profile-email"
@@ -1413,39 +1518,41 @@ function App() {
                   className="field-label profile-field"
                   htmlFor="profile-password"
                 >
-                  Password
+                  {t("Password")}
                 </label>
-                <input
+                <PasswordInput
                   id="profile-password"
-                  type="password"
                   autoComplete="new-password"
                   minLength={8}
                   value={accountPassword}
                   onChange={(event) => setAccountPassword(event.target.value)}
-                  placeholder="At least 8 characters"
+                  placeholder={t("At least 8 characters")}
                 />
                 <label
                   className="field-label profile-field"
                   htmlFor="profile-confirm-password"
                 >
-                  Confirm password
+                  {t("Confirm password")}
                 </label>
-                <input
+                <PasswordInput
                   id="profile-confirm-password"
-                  type="password"
                   autoComplete="new-password"
                   minLength={8}
                   value={confirmAccountPassword}
                   onChange={(event) =>
                     setConfirmAccountPassword(event.target.value)
                   }
-                  placeholder="Enter your password again"
+                  placeholder={t("Enter your password again")}
                 />
               </>
             ) : (
               <p className="profile-placeholder profile-security-copy">
-                Signed in as {auth.session.user.email}. Use “Forgot password?”
-                on the sign-in screen if you need to change your password.
+                {t(
+                  "Signed in as {email}. Use “Forgot password?” on the sign-in screen if you need to change your password.",
+                  {
+                    email: auth.session.user.email,
+                  },
+                )}
               </p>
             )}
             {profileError && (
@@ -1464,11 +1571,11 @@ function App() {
               disabled={profileBusy}
             >
               {profileBusy
-                ? "Saving…"
+                ? t("Saving…")
                 : auth.session.user.is_anonymous &&
                     (accountEmail || accountPassword || confirmAccountPassword)
-                  ? "Save and secure account"
-                  : "Save profile"}
+                  ? t("Save and secure account")
+                  : t("Save profile")}
             </button>
             {!auth.session.user.is_anonymous && (
               <button
@@ -1477,7 +1584,7 @@ function App() {
                 onClick={signOutAccount}
                 disabled={profileBusy}
               >
-                Sign out
+                {t("Sign out")}
               </button>
             )}
           </form>
@@ -1495,21 +1602,21 @@ function App() {
             <div className="dialog-header">
               <div>
                 <p className="eyebrow">
-                  {dialog.id ? "Make a change" : "Your next session"}
+                  {dialog.id ? t("Make a change") : t("Your next session")}
                 </p>
-                <h2>{dialog.id ? "Edit booking" : "Book a room"}</h2>
+                <h2>{dialog.id ? t("Edit booking") : t("Book a room")}</h2>
               </div>
               <button
                 type="button"
                 className="dialog-close"
                 onClick={() => setDialog(null)}
-                aria-label="Close"
+                aria-label={t("Close")}
               >
                 <Icon name="close" />
               </button>
             </div>
             <label className="field-label" htmlFor="booking-room">
-              Room
+              {t("Room")}
             </label>
             <select
               id="booking-room"
@@ -1518,12 +1625,13 @@ function App() {
             >
               {rooms.map((room) => (
                 <option key={room.id} value={room.id}>
-                  {room.name} · {room.detail.split("· ")[1]}
+                  {room.name} · {room.detail}
+                  {/* {room.name}  */}
                 </option>
               ))}
             </select>
             <label className="field-label" htmlFor="booking-date">
-              Day
+              {t("Day")}
             </label>
             <input
               id="booking-date"
@@ -1544,14 +1652,14 @@ function App() {
               <div>
                 <div className="time-field-heading">
                   <label className="field-label" htmlFor="booking-start">
-                    From
+                    {t("From")}
                   </label>
                   <button
                     className="now-button"
                     type="button"
                     onClick={setBookingStartToNow}
                   >
-                    Now
+                    {t("Now")}
                   </button>
                 </div>
                 <input
@@ -1570,7 +1678,7 @@ function App() {
               </div>
               <div>
                 <label className="field-label" htmlFor="booking-end">
-                  Until
+                  {t("Until")}
                 </label>
                 <input
                   id="booking-end"
@@ -1588,22 +1696,24 @@ function App() {
               </div>
             </div>
             <label className="field-label" htmlFor="booking-note">
-              Notes{" "}
+              {t("Notes")}{" "}
               <span className="optional-label">
-                Optional · visible to others
+                {t("Optional · visible to others")}
               </span>
             </label>
             <textarea
               id="booking-note"
               name="note"
               maxLength={180}
-              placeholder="Add a note or comment..."
+              placeholder={t("Add a note or comment...")}
               defaultValue={dialog.note}
               rows={3}
             />
             <p className="form-hint">
-              <Icon name="clock" size={15} /> Any time · up to 4 hours ·
-              overnight allowed · book up to 3 weeks ahead.
+              <Icon name="clock" size={15} />{" "}
+              {t(
+                "Any time · up to 4 hours · overnight allowed · book up to 3 weeks ahead.",
+              )}
             </p>
             {notice && (
               <p className="form-error" role="alert">
@@ -1616,10 +1726,10 @@ function App() {
               disabled={mutationLoading}
             >
               {mutationLoading
-                ? "Saving…"
+                ? t("Saving…")
                 : dialog.id
-                  ? "Save changes"
-                  : "Confirm booking"}{" "}
+                  ? t("Save changes")
+                  : t("Confirm booking")}{" "}
               <span>→</span>
             </button>
           </form>

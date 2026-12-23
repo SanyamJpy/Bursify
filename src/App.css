@@ -23,6 +23,13 @@
   justify-content: space-between;
 }
 
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
 .brand {
   display: inline-flex;
   align-items: center;
@@ -80,6 +87,97 @@
   color: var(--ink-soft);
   font-size: 13px;
   font-weight: 650;
+}
+
+.language-picker {
+  position: relative;
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  color: var(--ink-soft);
+}
+
+.language-picker svg {
+  position: absolute;
+  left: 8px;
+  pointer-events: none;
+}
+
+.language-picker::after {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  content: "";
+  pointer-events: none;
+  transform: translateY(-70%) rotate(45deg);
+}
+
+.language-picker select {
+  min-height: 34px;
+  padding: 0 25px 0 29px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  appearance: none;
+  background: #fff;
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.auth-card {
+  position: relative;
+}
+
+.auth-language-picker {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+}
+
+.password-input-wrap {
+  position: relative;
+  display: block;
+  width: 100%;
+}
+
+.password-input-wrap input {
+  padding-right: 46px !important;
+}
+
+.password-visibility-toggle {
+  position: absolute;
+  top: 50%;
+  right: 7px;
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-muted);
+  transform: translateY(-50%);
+}
+
+.password-visibility-toggle:hover {
+  background: #f0f2ed;
+  color: var(--ink-soft);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
 }
 
 .profile-avatar,
@@ -1542,6 +1640,23 @@
 @media (max-width: 390px) {
   .page {
     width: calc(100% - 30px);
+  }
+
+  .topbar {
+    gap: 6px;
+  }
+
+  .topbar-actions {
+    gap: 5px;
+  }
+
+  .profile-name {
+    display: none;
+  }
+
+  .profile-button {
+    gap: 4px;
+    padding: 4px;
   }
 
   .welcome {

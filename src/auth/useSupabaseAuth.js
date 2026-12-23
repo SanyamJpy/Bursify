@@ -92,12 +92,15 @@ export function useSupabaseAuth() {
     };
   }, [session]);
 
-  async function createAccount({ email, password, displayName }) {
+  async function createAccount({ email, password, displayName, language }) {
     const { data, error } = await supabase.auth.signUp({
       email: email.trim(),
       password,
       options: {
-        data: { display_name: displayName.trim() },
+        data: {
+          display_name: displayName.trim(),
+          preferred_language: language,
+        },
         emailRedirectTo: window.location.origin,
       },
     });
@@ -128,6 +131,25 @@ export function useSupabaseAuth() {
   async function updatePassword(password) {
     const { error } = await supabase.auth.updateUser({ password });
     if (!error) setRecoveryMode(false);
+    return { error };
+  }
+
+  async function setPreferredLanguage(language) {
+    if (!session?.user.id) {
+      return { error: new Error("Your session has ended. Sign in again.") };
+    }
+
+    const { data, error } = await supabase.auth.updateUser({
+      data: {
+        ...session.user.user_metadata,
+        preferred_language: language,
+      },
+    });
+    if (!error && data.user) {
+      setSession((current) =>
+        current ? { ...current, user: data.user } : current,
+      );
+    }
     return { error };
   }
 
@@ -208,6 +230,7 @@ export function useSupabaseAuth() {
     signInWithPassword,
     requestPasswordReset,
     updatePassword,
+    setPreferredLanguage,
     signOut,
     convertAnonymousAccount,
     saveDisplayName,

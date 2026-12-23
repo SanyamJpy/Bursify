@@ -1,7 +1,11 @@
 import { useState } from "react";
 import { supabaseConfigurationError } from "../lib/supabase";
+import { LanguagePicker } from "../lib/LanguagePicker";
+import { PasswordInput } from "../lib/PasswordInput";
+import { useLanguage } from "../lib/useLanguage";
 
 export function AuthGate({ auth }) {
+  const { language, t } = useLanguage();
   const [mode, setMode] = useState("welcome");
   const [displayName, setDisplayName] = useState(null);
   const currentDisplayName =
@@ -16,27 +20,32 @@ export function AuthGate({ auth }) {
   if (supabaseConfigurationError) {
     return (
       <AuthPage
-        title="Connect your development project"
+        title={t("Connect your development project")}
         message={supabaseConfigurationError}
       />
     );
   }
 
   if (auth.authLoading) {
-    return <AuthPage title="Restoring your account" message="Please wait…" />;
+    return (
+      <AuthPage
+        title={t("Restoring your account")}
+        message={t("Please wait…")}
+      />
+    );
   }
 
   if (auth.authError && !auth.session) {
     return (
       <AuthPage
-        title="Couldn't connect to Supabase"
+        title={t("Couldn't connect to Supabase")}
         message={auth.authError}
         action={
           <button
             className="dialog-primary"
             onClick={() => window.location.reload()}
           >
-            Try again
+            {t("Try again")}
           </button>
         }
       />
@@ -48,11 +57,11 @@ export function AuthGate({ auth }) {
       event.preventDefault();
       setFormError("");
       if (password.length < 8) {
-        setFormError("Use a password with at least 8 characters.");
+        setFormError(t("Use a password with at least 8 characters."));
         return;
       }
       if (password !== confirmPassword) {
-        setFormError("The passwords don't match.");
+        setFormError(t("The passwords don't match."));
         return;
       }
 
@@ -64,8 +73,8 @@ export function AuthGate({ auth }) {
 
     return (
       <AuthPage
-        title="Choose a new password"
-        message="Set a new password for your BursiFrei account."
+        title={t("Choose a new password")}
+        message={t("Set a new password for your BursiFrei account.")}
       >
         <form className="auth-form" onSubmit={resetPassword}>
           <PasswordFields
@@ -74,9 +83,13 @@ export function AuthGate({ auth }) {
             confirmPassword={confirmPassword}
             setConfirmPassword={setConfirmPassword}
           />
-          {formError && <p className="form-error" role="alert">{formError}</p>}
+          {formError && (
+            <p className="form-error" role="alert">
+              {formError}
+            </p>
+          )}
           <button className="dialog-primary" type="submit" disabled={busy}>
-            {busy ? "Saving…" : "Update password"}
+            {busy ? t("Saving…") : t("Update password")}
           </button>
         </form>
       </AuthPage>
@@ -90,15 +103,15 @@ export function AuthGate({ auth }) {
         setFormError("");
         setMessage("");
         if (currentDisplayName.trim().length < 1) {
-          setFormError("Enter the name residents will see.");
+          setFormError(t("Enter the name residents will see."));
           return;
         }
         if (password.length < 8) {
-          setFormError("Use a password with at least 8 characters.");
+          setFormError(t("Use a password with at least 8 characters."));
           return;
         }
         if (password !== confirmPassword) {
-          setFormError("The passwords don't match.");
+          setFormError(t("The passwords don't match."));
           return;
         }
 
@@ -107,6 +120,7 @@ export function AuthGate({ auth }) {
           email,
           password,
           displayName: currentDisplayName,
+          language,
         });
         setBusy(false);
         if (result.error) {
@@ -115,20 +129,23 @@ export function AuthGate({ auth }) {
           setPassword("");
           setConfirmPassword("");
           setMessage(
-            "Account created. Check your email and verify the address, then sign in with your email and password.",
+            t(
+              "Account created. Check your email and verify the address, then sign in with your email and password.",
+            ),
           );
         }
       }
 
       return (
-        <AuthPage title="Create your account">
+        <AuthPage title={t("Create your account")}>
           <p>
-            Use your email and password to sign in on your devices. Your display
-            name is what other residents see.
+            {t(
+              "Use your email and password to sign in on your devices. Your display name is what other residents see.",
+            )}
           </p>
           <form className="auth-form" onSubmit={createAccount}>
             <label className="field-label" htmlFor="signup-display-name">
-              Display name
+              {t("Display name")}
             </label>
             <input
               id="signup-display-name"
@@ -140,7 +157,9 @@ export function AuthGate({ auth }) {
             />
             <EmailField email={email} setEmail={setEmail} id="signup-email" />
             <p className="auth-message">
-              Your email stays private and isn’t shown to other residents.
+              {t(
+                "Your email stays private and isn’t shown to other residents.",
+              )}
             </p>
             <PasswordFields
               password={password}
@@ -148,10 +167,18 @@ export function AuthGate({ auth }) {
               confirmPassword={confirmPassword}
               setConfirmPassword={setConfirmPassword}
             />
-            {formError && <p className="form-error" role="alert">{formError}</p>}
-            {message && <p className="auth-success" role="status">{message}</p>}
+            {formError && (
+              <p className="form-error" role="alert">
+                {formError}
+              </p>
+            )}
+            {message && (
+              <p className="auth-success" role="status">
+                {message}
+              </p>
+            )}
             <button className="dialog-primary" type="submit" disabled={busy}>
-              {busy ? "Creating account…" : "Create account"}
+              {busy ? t("Creating account…") : t("Create account")}
             </button>
           </form>
           <AuthLinks
@@ -160,13 +187,13 @@ export function AuthGate({ auth }) {
               setFormError("");
               setMessage("");
             }}
-            primary="Already have an account? Sign in"
+            primary={t("Already have an account? Sign in")}
             onSecondary={() => {
               setMode("welcome");
               setFormError("");
               setMessage("");
             }}
-            secondary="Back"
+            secondary={t("Back")}
           />
         </AuthPage>
       );
@@ -183,24 +210,31 @@ export function AuthGate({ auth }) {
       }
 
       return (
-        <AuthPage title="Sign in">
-          <p>Sign in with the email and password for your BursiFrei account.</p>
+        <AuthPage title={t("Sign in")}>
+          <p>
+            {t(
+              "Sign in with the email and password for your BursiFrei account.",
+            )}
+          </p>
           <form className="auth-form" onSubmit={signIn}>
             <EmailField email={email} setEmail={setEmail} id="signin-email" />
             <label className="field-label" htmlFor="signin-password">
-              Password
+              {t("Password")}
             </label>
-            <input
+            <PasswordInput
               id="signin-password"
-              type="password"
               autoComplete="current-password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               required
             />
-            {formError && <p className="form-error" role="alert">{formError}</p>}
+            {formError && (
+              <p className="form-error" role="alert">
+                {formError}
+              </p>
+            )}
             <button className="dialog-primary" type="submit" disabled={busy}>
-              {busy ? "Signing in…" : "Sign in"}
+              {busy ? t("Signing in…") : t("Sign in")}
             </button>
           </form>
           <AuthLinks
@@ -209,13 +243,13 @@ export function AuthGate({ auth }) {
               setFormError("");
               setMessage("");
             }}
-            primary="Forgot password?"
+            primary={t("Forgot password?")}
             onSecondary={() => {
               setMode("welcome");
               setFormError("");
               setMessage("");
             }}
-            secondary="Back"
+            secondary={t("Back")}
           />
         </AuthPage>
       );
@@ -233,22 +267,34 @@ export function AuthGate({ auth }) {
           setFormError(error.message);
         } else {
           setMessage(
-            "If an account exists for that email, a password-reset link will arrive shortly.",
+            t(
+              "If an account exists for that email, a password-reset link will arrive shortly.",
+            ),
           );
         }
       }
 
       return (
         <AuthPage
-          title="Reset your password"
-          message="Enter your account email and we’ll send a password-reset link."
+          title={t("Reset your password")}
+          message={t(
+            "Enter your account email and we’ll send a password-reset link.",
+          )}
         >
           <form className="auth-form" onSubmit={sendReset}>
             <EmailField email={email} setEmail={setEmail} id="reset-email" />
-            {formError && <p className="form-error" role="alert">{formError}</p>}
-            {message && <p className="auth-success" role="status">{message}</p>}
+            {formError && (
+              <p className="form-error" role="alert">
+                {formError}
+              </p>
+            )}
+            {message && (
+              <p className="auth-success" role="status">
+                {message}
+              </p>
+            )}
             <button className="dialog-primary" type="submit" disabled={busy}>
-              {busy ? "Sending…" : "Send reset link"}
+              {busy ? t("Sending…") : t("Send reset link")}
             </button>
           </form>
           <button
@@ -259,15 +305,17 @@ export function AuthGate({ auth }) {
               setMessage("");
             }}
           >
-            Back to sign in
+            {t("Back to sign in")}
           </button>
         </AuthPage>
       );
     }
 
     return (
-      <AuthPage title="Practice rooms, together">
-        <p>Create an account or sign in to see the shared room schedule.</p>
+      <AuthPage title={t("Book & Practice")}>
+        <p>
+          {t("Create an account or sign in to see the shared room schedule.")}
+        </p>
         <button
           className="dialog-primary"
           onClick={() => {
@@ -275,7 +323,7 @@ export function AuthGate({ auth }) {
             setFormError("");
           }}
         >
-          Create account
+          {t("Create account")}
         </button>
         <button
           className="text-button"
@@ -284,24 +332,26 @@ export function AuthGate({ auth }) {
             setFormError("");
           }}
         >
-          Already registered? Sign in
+          {t("Already registered? Sign in")}
         </button>
       </AuthPage>
     );
   }
 
   if (auth.profileLoading) {
-    return <AuthPage title="Loading your profile" message="Please wait…" />;
+    return (
+      <AuthPage title={t("Loading your profile")} message={t("Please wait…")} />
+    );
   }
 
   if (auth.profileError) {
     return (
       <AuthPage
-        title="Couldn't load your profile"
+        title={t("Couldn't load your profile")}
         message={auth.profileError}
         action={
           <button className="dialog-primary" onClick={auth.retryProfileLoad}>
-            Try again
+            {t("Try again")}
           </button>
         }
       />
@@ -319,11 +369,11 @@ export function AuthGate({ auth }) {
     }
 
     return (
-      <AuthPage title="What should we call you?">
-        <p>This name appears beside your bookings.</p>
+      <AuthPage title={t("What should we call you?")}>
+        <p>{t("This name appears beside your bookings.")}</p>
         <form className="auth-form" onSubmit={saveName}>
           <label className="field-label" htmlFor="display-name">
-            Display name
+            {t("Display name")}
           </label>
           <input
             id="display-name"
@@ -333,9 +383,13 @@ export function AuthGate({ auth }) {
             onChange={(event) => setDisplayName(event.target.value)}
             required
           />
-          {formError && <p className="form-error" role="alert">{formError}</p>}
+          {formError && (
+            <p className="form-error" role="alert">
+              {formError}
+            </p>
+          )}
           <button className="dialog-primary" type="submit" disabled={busy}>
-            {busy ? "Saving…" : "Continue"}
+            {busy ? t("Saving…") : t("Continue")}
           </button>
         </form>
       </AuthPage>
@@ -346,10 +400,11 @@ export function AuthGate({ auth }) {
 }
 
 function EmailField({ email, setEmail, id }) {
+  const { t } = useLanguage();
   return (
     <>
       <label className="field-label" htmlFor={id}>
-        Email address
+        {t("Email address")}
       </label>
       <input
         id={id}
@@ -369,14 +424,14 @@ function PasswordFields({
   confirmPassword,
   setConfirmPassword,
 }) {
+  const { t } = useLanguage();
   return (
     <>
       <label className="field-label" htmlFor="account-password">
-        Password
+        {t("Password")}
       </label>
-      <input
+      <PasswordInput
         id="account-password"
-        type="password"
         autoComplete="new-password"
         minLength={8}
         value={password}
@@ -384,11 +439,10 @@ function PasswordFields({
         required
       />
       <label className="field-label" htmlFor="confirm-password">
-        Confirm password
+        {t("Confirm password")}
       </label>
-      <input
+      <PasswordInput
         id="confirm-password"
-        type="password"
         autoComplete="new-password"
         minLength={8}
         value={confirmPassword}
@@ -412,12 +466,21 @@ function AuthLinks({ onPrimary, primary, onSecondary, secondary }) {
   );
 }
 
-function AuthPage({ title, message, action, children }) {
+function AuthPage({ title, message, action, children, languagePicker = true }) {
+  const { language, setLanguage, t } = useLanguage();
   return (
     <main className="auth-page">
       <section className="auth-card">
+        {languagePicker && (
+          <LanguagePicker
+            language={language}
+            onChange={setLanguage}
+            t={t}
+            className="auth-language-picker"
+          />
+        )}
         <span className="auth-brand-mark">B</span>
-        <p className="eyebrow">BursiFrei · Practice rooms</p>
+        <p className="eyebrow">BursiFrei · {t("Practice rooms")}</p>
         <h1>{title}</h1>
         {message && <p className="auth-message">{message}</p>}
         {children}
