@@ -536,6 +536,7 @@ function App() {
         setProfileError(nameError.message);
         return;
       }
+      await refreshData();
 
       if (shouldSecureAccount) {
         const { error: accountError } = await auth.convertAnonymousAccount(

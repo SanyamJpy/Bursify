@@ -183,32 +183,12 @@ export function useSupabaseAuth() {
     }
 
     const normalizedName = displayName.trim();
-    const profileQuery = profile
-      ? supabase
-          .from("profiles")
-          .update({ display_name: normalizedName })
-          .eq("user_id", session.user.id)
-      : supabase
-          .from("profiles")
-          .insert({
-            user_id: session.user.id,
-            display_name: normalizedName,
-          });
-    let { data, error } = await profileQuery
-      .select("display_name")
-      .single();
-
-    if (!profile && error?.code === "23505") {
-      ({ data, error } = await supabase
-        .from("profiles")
-        .update({ display_name: normalizedName })
-        .eq("user_id", session.user.id)
-        .select("display_name")
-        .single());
-    }
+    const { error } = await supabase.rpc("update_my_display_name", {
+      p_display_name: normalizedName,
+    });
 
     if (!error) {
-      setProfile(data);
+      setProfile({ display_name: normalizedName });
       setProfileError("");
     }
     return { error };
