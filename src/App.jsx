@@ -933,14 +933,14 @@ function App() {
           }
         >
           <div>
-            <p className="eyebrow">
-              {day(today, {
-                weekday: "long",
-                month: "long",
-                day: "numeric",
-              })}
+            <p className="welcome-date">
+              <strong>{day(today, { weekday: "long" })}</strong>
+              <span>{day(today, { month: "long", day: "numeric" })}</span>
             </p>
-            <p className="welcome-copy">Music is a language without words.</p>
+            <p className="welcome-copy">
+              <span>Music is a language</span>
+              <span>without words.</span>
+            </p>
           </div>
         </section>
 
